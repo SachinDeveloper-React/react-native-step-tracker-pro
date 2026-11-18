@@ -856,7 +856,19 @@ dependencies {
 Without it the call rejects with `E_INTEGRITY_UNAVAILABLE`; when Play refuses,
 with `E_INTEGRITY_FAILED`. `requestHash` is at most 500 characters.
 
-### `prepareIntegrity(cloudProjectNumber: number): Promise<void>`
+**On iOS** (2.11, with `react-native-step-tracker-pro-ios`) the token is an App
+Attest assertion over SHA-256 of `requestHash`, with `provider: 'app_attest'`.
+`cloudProjectNumber` is optional there and ignored - it is required only on
+Android. Before `attestDevice()` has made an App Attest key the call rejects
+with `E_INTEGRITY_UNAVAILABLE`; an App Attest error rejects with
+`E_INTEGRITY_FAILED`, `details.playErrorCode: null` and `details.playError`
+`'APP_ATTEST_<CASE>'`. See that package's `docs/SERVER_VERIFICATION_IOS.md`.
+
+### `prepareIntegrity(cloudProjectNumber?: number): Promise<void>`
+
+`cloudProjectNumber` is required on Android; on iOS there is nothing to
+prepare, and the call resolves at once.
+
 
 Prepares the token provider ahead of time (2.1). Preparing warms Play's side
 up and can take seconds, and without this the first `requestIntegrityToken()`

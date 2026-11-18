@@ -5,11 +5,17 @@ closed, the screen is locked, the process is killed, or the phone reboots —
 and keeps the number moving when a watch or another app is also counting.
 Hardware sensor → foreground service → Room → Health Connect.
 
-**Android only.** There is no iOS implementation and none is planned: iOS has
-CMPedometer, HealthKit and App Attest, and a completely different permission
-model; wrapping both behind one API produces a bad version of each. On iOS the
-package is inert rather than broken - autolinking skips it (no pod is added),
-`isSupported()` returns `false`, every method rejects with
+**Android here; iOS with a companion package.** This package is the Android
+implementation and the JavaScript API. On iOS, also install
+[`react-native-step-tracker-pro-ios`](https://www.npmjs.com/package/react-native-step-tracker-pro-ios)
+(2.11+): it registers the same native module over CMPedometer, Apple Health
+and App Attest, so the same JavaScript - the same calls, return shapes,
+events and signed snapshot - runs on an iPhone unchanged, with
+`isSupported()` true. What differs on iOS is listed in that package's
+`docs/IOS_DIFFERENCES.md`.
+
+Without the companion, iOS is inert rather than broken - this package adds no
+pod, `isSupported()` returns `false`, every method rejects with
 `E_UNSUPPORTED_PLATFORM`, and `addListener` returns a no-op subscription - so
 a cross-platform app can import it unconditionally and branch on
 `isSupported()`.

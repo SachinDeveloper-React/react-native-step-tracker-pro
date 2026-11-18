@@ -1595,6 +1595,10 @@ class StepTrackerCore private constructor(context: Context) {
             // First, so a server can pick a parser before reading anything else.
             "schemaVersion" to SNAPSHOT_SCHEMA_VERSION,
             "libraryVersion" to com.steptrackerpro.BuildConfig.LIBRARY_VERSION,
+            // Which platform produced it (2.11): a server that also takes
+            // snapshots from react-native-step-tracker-pro-ios tells them
+            // apart on this. Absent before 2.11, which was Android only.
+            "platform" to "android",
             "date" to date,
             // This phone's own sensor, before any policy. Never Health Connect.
             "deviceSteps" to device.steps,
@@ -1630,7 +1634,8 @@ class StepTrackerCore private constructor(context: Context) {
                 "hasStepDetector" to capabilities["hasStepDetector"],
                 "manufacturer" to capabilities["manufacturer"],
                 "model" to capabilities["model"],
-                "sdkInt" to capabilities["sdkInt"]
+                "sdkInt" to capabilities["sdkInt"],
+                "osVersion" to capabilities["osVersion"]
             ),
             "health" to mapOf(
                 "recoveryCount" to health["recoveryCount"],

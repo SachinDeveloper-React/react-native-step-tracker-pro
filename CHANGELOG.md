@@ -5,6 +5,45 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0] - 2026-11-18
+
+A minor release that lets an iOS implementation plug in. This package still
+ships no iOS code: `react-native-step-tracker-pro-ios`, a separate package,
+registers the same native module on iOS, and this package's JavaScript -
+validation, error mapping, hooks - drives it unchanged. Nothing changes on
+Android beyond two new fields.
+
+### Added
+
+- **iOS through a companion package.** `isSupported()`, every method and
+  `addListener()` now gate on a native `StepTrackerPro` module being
+  registered rather than on `Platform.OS === 'android'`. Android behaves as
+  before. On iOS with `react-native-step-tracker-pro-ios` installed the
+  module is there and everything works; without it iOS is exactly as inert
+  as before - `isSupported()` false, `E_UNSUPPORTED_PLATFORM` (whose message
+  now names the companion), no-op subscriptions.
+- `VerificationSnapshot.platform` - `'android'`, sent by Android from this
+  release; `'ios'` from the companion. Absent means Android.
+- `DeviceCapabilities.platform` and `osVersion`, sent by Android from this
+  release (`Build.VERSION.RELEASE`); the snapshot's `capabilities` carries
+  `osVersion` too.
+- Optional types for what the iOS implementation returns:
+  `motionWindowsStatus: 'unsupported'`; `DeviceAttestation.securityLevel:
+  'secure_enclave'` and `DeviceAttestation.appAttest`;
+  `IntegrityToken.provider`; `'healthkit'` as a `DistanceSource` and as
+  `ResolvedStepSource.distanceSource`; `HealthConnectStatus.provider`;
+  `BackgroundRestrictionStatus.backgroundRefresh`. On iOS
+  `IntegrityErrorDetails.playErrorCode` is null and `playError` is
+  `APP_ATTEST_<DCError case>`.
+
+### Changed
+
+- `IntegrityTokenOptions.cloudProjectNumber` is optional in the type, and
+  `requestIntegrityToken()` / `prepareIntegrity()` require it only on
+  Android, where Play Integrity needs it. Android validates exactly as
+  before.
+- `LINKING_ERROR` mentions `pod install` and the iOS companion.
+
 ## [2.10.0] - 2026-11-14
 
 A minor release from a review of 2.9.0 and of the countFrom and Health

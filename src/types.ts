@@ -556,6 +556,8 @@ export type HealthConnectWriteGranularity = 'day' | 'minute';
  * distance from an estimate before checking it against the steps:
  *
  * - `'health_connect'`: the source's own distance records.
+ * - `'healthkit'` (2.11): the source's own `distanceWalkingRunning` samples
+ *   in Apple Health, with `react-native-step-tracker-pro-ios`.
  * - `'derived'`: estimated from the step count and stride - this phone's
  *   count, this app's own records read back, or a resolved day filling in
  *   for a source that gave no distance.
@@ -563,9 +565,11 @@ export type HealthConnectWriteGranularity = 'day' | 'minute';
  * - `'not_read'`: distance is not in `healthConnectReadTypes`, or the user
  *   did not allow it on the sheet; the figure is 0.
  *
- * Check distance against steps on `'health_connect'` figures only.
+ * Check distance against steps on `'health_connect'` and `'healthkit'`
+ * figures only.
  */
-export type DistanceSource = 'health_connect' | 'derived' | 'none' | 'not_read';
+export type DistanceSource =
+  'health_connect' | 'healthkit' | 'derived' | 'none' | 'not_read';
 
 /**
  * What a flag says about a stretch of the day.
@@ -808,7 +812,11 @@ export interface DeviceAttestation {
   certificateChain: string[];
   /** False when the device refused attestation and an unattested key was made instead. */
   attested: boolean;
-  securityLevel: 'strongbox' | 'tee' | 'software' | 'unknown';
+  /**
+   * Where the private key lives. `'secure_enclave'` (2.11) is an iPhone's
+   * Secure Enclave, with `react-native-step-tracker-pro-ios`.
+   */
+  securityLevel: 'strongbox' | 'tee' | 'secure_enclave' | 'software' | 'unknown';
   /** Epoch ms the key was generated. */
   createdAt: number;
   /**
@@ -819,6 +827,24 @@ export interface DeviceAttestation {
    * From 2.3; optional in the type for objects built by hand.
    */
   createdBy?: 'attestDevice' | 'sign';
+  /**
+   * iOS only (2.11, with `react-native-step-tracker-pro-ios`): Apple's App
+   * Attest attestation binding `publicKey` to a genuine install of the app.
+   * `clientData` is `challenge + '|' + keyId`, and the attestation was made
+   * over its SHA-256; verify it as Apple's "Validating apps that connect to
+   * your server" describes, then trust `publicKey` as an attested Android
+   * key is trusted. `null` when the device cannot attest - a simulator, an
+   * unsupported device - which is the unattested fallback, `attested: false`.
+   * Absent on Android, where `certificateChain` carries the attestation.
+   */
+  appAttest?: {
+    /** App Attest's own key id, base64 - the SHA-256 of its credential public key. */
+    keyId: string;
+    /** Base64 CBOR attestation object. */
+    attestationObject: string;
+    clientData: string;
+    environment: 'development' | 'production';
+  } | null;
 }
 
 /** Evidence `getVerificationSnapshot()` can add next to the totals. */
@@ -899,14 +925,24 @@ export interface SnapshotSignature {
 export interface IntegrityTokenOptions {
   /** What the token is bound to - a signed snapshot's `signature.payloadSha256`. At most 500 characters. */
   requestHash: string;
-  /** Your Google Cloud project number, from the Play Console's app integrity page. */
-  cloudProjectNumber: number;
+  /**
+   * Your Google Cloud project number, from the Play Console's app integrity
+   * page. Required on Android, where Play Integrity answers; ignored on iOS
+   * (2.11), where App Attest does.
+   */
+  cloudProjectNumber?: number;
 }
 
 export interface IntegrityToken {
   /** Opaque here; your server decrypts and verifies it with Google. */
   token: string;
   requestHash: string;
+  /**
+   * What made the token (2.11): `'play_integrity'` - absent on Android,
+   * which means the same - or `'app_attest'`, an App Attest assertion
+   * (base64 CBOR) from `react-native-step-tracker-pro-ios`.
+   */
+  provider?: 'play_integrity' | 'app_attest';
 }
 
 /**
@@ -914,9 +950,19 @@ export interface IntegrityToken {
  * `requestIntegrityToken()` or `prepareIntegrity()`.
  */
 export interface IntegrityErrorDetails {
-  /** Play's `StandardIntegrityErrorCode`, or null when Play gave none. */
+  /**
+   * Play's `StandardIntegrityErrorCode`, or null when Play gave none.
+   * Always null on iOS.
+   */
   playErrorCode: number | null;
-  /** Play's name for the code, such as `'NETWORK_ERROR'`; `'UNKNOWN'` for a code this version does not know. */
+  /**
+   * Play's name for the code, such as `'NETWORK_ERROR'`; `'UNKNOWN'` for a
+   * code this version does not know. On iOS (2.11) it is
+   * `'APP_ATTEST_'` followed by the `DCError` case in upper snake case -
+   * `'APP_ATTEST_SERVER_UNAVAILABLE'` (retryable), `'APP_ATTEST_INVALID_KEY'`
+   * (call `attestDevice()` again), `'APP_ATTEST_FEATURE_UNSUPPORTED'`,
+   * `'APP_ATTEST_INVALID_INPUT'` or `'APP_ATTEST_UNKNOWN_SYSTEM_FAILURE'`.
+   */
   playError: string | null;
   /**
    * Back off and call again: the same call can succeed without anything
@@ -1423,6 +1469,13 @@ export interface VerificationSnapshot {
   schemaVersion: number;
   /** The npm version of this package that produced it, e.g. `'2.0.0'`. */
   libraryVersion: string;
+  /**
+   * Which platform produced it (2.11). Absent means Android: every release
+   * before 2.11 ran there only. On `'ios'` `libraryVersion` is the version
+   * of `react-native-step-tracker-pro-ios`, `sources` are Apple Health's,
+   * and the differences are listed in that package's docs/IOS_DIFFERENCES.md.
+   */
+  platform?: 'android' | 'ios';
   /** yyyy-MM-dd in the device timezone. */
   date: string;
   /** What this phone's own sensor counted. Never includes Health Connect. */
@@ -1478,7 +1531,12 @@ export interface VerificationSnapshot {
   otherDevicesSteps?: number;
   capabilities: Pick<
     DeviceCapabilities,
-    'hasStepCounter' | 'hasStepDetector' | 'manufacturer' | 'model' | 'sdkInt'
+    | 'hasStepCounter'
+    | 'hasStepDetector'
+    | 'manufacturer'
+    | 'model'
+    | 'sdkInt'
+    | 'osVersion'
   >;
   health: Pick<
     TrackingHealth,
@@ -1518,8 +1576,12 @@ export interface VerificationSnapshot {
   minutesStatus?: 'enabled' | 'disabled';
   /** With `include: ['motionWindows']`. */
   motionWindows?: MotionWindow[];
-  /** With `include: ['motionWindows']`: whether `motionSampling.enabled`, as for `minutesStatus`. From 2.2. */
-  motionWindowsStatus?: 'enabled' | 'disabled';
+  /**
+   * With `include: ['motionWindows']`: whether `motionSampling.enabled`, as
+   * for `minutesStatus`. From 2.2. `'unsupported'` (2.11) on iOS, which
+   * gives an app no background accelerometer: the list is always empty.
+   */
+  motionWindowsStatus?: 'enabled' | 'disabled' | 'unsupported';
   /** With `include: ['healthConnectRecords']`. */
   healthConnectRecords?: SnapshotHealthConnectRecords;
   /** Echoed from `options.nonce`. */
@@ -1561,6 +1623,14 @@ export type HealthConnectAvailability =
   | 'not_supported';
 
 export interface HealthConnectStatus {
+  /**
+   * Which health store answers (2.11): `'health_connect'` - absent on
+   * Android, which means the same - or `'healthkit'`, Apple Health, with
+   * `react-native-step-tracker-pro-ios`. Lets an app say "Apple Health"
+   * where it says "Health Connect". Permission names are then HealthKit
+   * type identifiers.
+   */
+  provider?: 'health_connect' | 'healthkit';
   /** Health Connect is installed, current, and usable. */
   available: boolean;
   availability: HealthConnectAvailability;
@@ -1918,7 +1988,7 @@ export interface ResolvedStepSource {
    * the steps shown. Always sent from 2.1.1, optional in the type for
    * objects built by hand.
    */
-  distanceSource?: 'health_connect' | 'derived';
+  distanceSource?: 'health_connect' | 'healthkit' | 'derived';
 }
 
 export interface CurrentStepSource extends ResolvedStepSource {
@@ -1978,9 +2048,17 @@ export interface DeviceCapabilities {
   supported: boolean;
   /** The sensor the service will use, in order of preference. */
   bestSensor: SensorSource;
+  /** Android's API level; `0` on iOS. */
   sdkInt: number;
   manufacturer: string;
   model: string;
+  /** Which platform answered (2.11). Absent means Android. */
+  platform?: 'android' | 'ios';
+  /**
+   * The OS version as the platform names it (2.11): Android's
+   * `Build.VERSION.RELEASE` (`'15'`), iOS's `'18.1'`.
+   */
+  osVersion?: string;
 }
 
 /**
@@ -2046,6 +2124,12 @@ export interface BackgroundRestrictionStatus {
    * once the battery exemption is granted.
    */
   backgroundStartNeedsExemption: boolean;
+  /**
+   * iOS only (2.11): Background App Refresh for this app, from
+   * `UIApplication.backgroundRefreshStatus`. Apple Health's background
+   * delivery wakes the app hourly only while it is `'available'`.
+   */
+  backgroundRefresh?: 'available' | 'denied' | 'restricted';
 }
 
 export type StepsChangedEvent = StepSnapshot;

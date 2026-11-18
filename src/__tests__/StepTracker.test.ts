@@ -647,6 +647,60 @@ describe('date validation', () => {
     ]);
   });
 
+  it('requestIntegrityToken() needs no project number on iOS, and passes one only when valid', async () => {
+    Platform.OS = 'ios';
+    native.when('requestIntegrityToken', {
+      token: 't',
+      requestHash: 'abc',
+      provider: 'app_attest',
+    });
+    await expect(
+      StepTracker.requestIntegrityToken({ requestHash: 'abc' })
+    ).resolves.toEqual({
+      token: 't',
+      requestHash: 'abc',
+      provider: 'app_attest',
+    });
+    await StepTracker.requestIntegrityToken({
+      requestHash: 'abc',
+      cloudProjectNumber: 0,
+    });
+    await StepTracker.requestIntegrityToken({
+      requestHash: 'abc',
+      cloudProjectNumber: 42,
+    });
+    expect(native.calledWith('requestIntegrityToken')).toEqual([
+      [{ requestHash: 'abc' }],
+      [{ requestHash: 'abc' }],
+      [{ requestHash: 'abc', cloudProjectNumber: 42 }],
+    ]);
+    // The hash is still checked everywhere.
+    await expect(
+      StepTracker.requestIntegrityToken({ requestHash: '' })
+    ).rejects.toMatchObject({
+      code: 'E_INVALID_CONFIG',
+    });
+  });
+
+  it('requestIntegrityToken() still requires the project number on Android', async () => {
+    await expect(
+      StepTracker.requestIntegrityToken({ requestHash: 'abc' })
+    ).rejects.toMatchObject({
+      code: 'E_INVALID_CONFIG',
+      message: expect.stringMatching(/cloudProjectNumber/),
+    });
+    expect(native.calls).toHaveLength(0);
+  });
+
+  it('prepareIntegrity() takes no project number on iOS', async () => {
+    Platform.OS = 'ios';
+    native.when('prepareIntegrity', true);
+    await expect(StepTracker.prepareIntegrity()).resolves.toBeUndefined();
+    await expect(StepTracker.prepareIntegrity(Number.NaN)).resolves.toBeUndefined();
+    await expect(StepTracker.prepareIntegrity(77)).resolves.toBeUndefined();
+    expect(native.calledWith('prepareIntegrity')).toEqual([[0], [0], [77]]);
+  });
+
   it('prepareIntegrity() validates the project number and passes it through', async () => {
     for (const bad of [0, -3, 1.5, Number.NaN, '123' as unknown as number]) {
       await expect(StepTracker.prepareIntegrity(bad)).rejects.toMatchObject({
@@ -1236,12 +1290,61 @@ describe('errors', () => {
   });
 
   it('reports an unsupported platform without touching native', async () => {
+    // iOS without react-native-step-tracker-pro-ios: nothing registered.
+    setNativeModule(null);
     Platform.OS = 'ios';
     expect(isSupported()).toBe(false);
     await expect(StepTracker.getTodaySteps()).rejects.toMatchObject({
       code: 'E_UNSUPPORTED_PLATFORM',
+      message: expect.stringMatching(/react-native-step-tracker-pro-ios/),
     });
+    const listener = jest.fn();
+    const sub = StepTracker.addListener('stepsChanged', listener);
+    __emit('StepTrackerPro:stepsChanged', { steps: 1 });
+    expect(listener).not.toHaveBeenCalled();
+    expect(() => sub.remove()).not.toThrow();
     expect(native.calls).toHaveLength(0);
+  });
+
+  it('drives a module registered on iOS, as the companion package does', async () => {
+    Platform.OS = 'ios';
+    expect(isSupported()).toBe(true);
+    native.when('getTodaySteps', { date: '2026-11-18', steps: 42 });
+    await expect(StepTracker.getTodaySteps()).resolves.toMatchObject({ steps: 42 });
+    expect(native.calledWith('getTodaySteps')).toEqual([[]]);
+    const listener = jest.fn();
+    const sub = StepTracker.addListener('stepsChanged', listener);
+    __emit('StepTrackerPro:stepsChanged', { steps: 43 });
+    expect(listener).toHaveBeenCalledWith({ steps: 43 });
+    sub.remove();
+  });
+
+  it('uses the typed emitters of a module registered on iOS', () => {
+    Platform.OS = 'ios';
+    const handlers: Array<(value: unknown) => void> = [];
+    const removed = jest.fn();
+    setNativeModule({
+      onStepsChanged: (handler: (value: unknown) => void) => {
+        handlers.push(handler);
+        return { remove: removed };
+      },
+    });
+    const listener = jest.fn();
+    const sub = StepTracker.addListener('stepsChanged', listener);
+    handlers.forEach((h) => h({ steps: 7 }));
+    expect(listener).toHaveBeenCalledWith({ steps: 7 });
+    sub.remove();
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an unsupported platform elsewhere, without touching native', async () => {
+    setNativeModule(null);
+    Platform.OS = 'web';
+    expect(isSupported()).toBe(false);
+    await expect(StepTracker.getConfig()).rejects.toMatchObject({
+      code: 'E_UNSUPPORTED_PLATFORM',
+      message: expect.stringMatching(/web/),
+    });
   });
 
   it('reports a missing native module as a linking problem', async () => {

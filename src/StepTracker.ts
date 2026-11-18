@@ -50,29 +50,44 @@ import type {
 
 const LINKING_ERROR =
   `The native module '${MODULE_NAME}' could not be found.\n` +
-  '- Rebuild the app after installing (npx react-native run-android)\n' +
+  '- Rebuild the app after installing (npx react-native run-android, or pod install and run-ios)\n' +
   '- Make sure autolinking picked up the package\n' +
-  '- This package is Android only.';
+  '- On iOS, also install react-native-step-tracker-pro-ios, which registers the native module.';
 
-function getNativeModule(): Spec {
-  if (Platform.OS !== 'android') {
-    throw new StepTrackerError(
-      'E_UNSUPPORTED_PLATFORM',
-      'react-native-step-tracker-pro only supports Android.'
-    );
-  }
-  const mod = (NativeStepTrackerPro ??
-    (NativeModules as Record<string, unknown>)[MODULE_NAME]) as Spec | undefined;
-  if (!mod) throw new StepTrackerError('E_UNKNOWN', LINKING_ERROR);
-  return mod;
+/**
+ * The registered native module, or null. Android registers it from this
+ * package; iOS only when the companion package `react-native-step-tracker-pro-ios`
+ * is installed, which registers a TurboModule under the same name.
+ */
+function nativeModuleOrNull(): Spec | null {
+  return (NativeStepTrackerPro ??
+    (NativeModules as Record<string, unknown>)[MODULE_NAME] ??
+    null) as Spec | null;
 }
 
-/** Android is the only supported platform; call this before anything else. */
-export function isSupported(): boolean {
-  if (Platform.OS !== 'android') return false;
-  return Boolean(
-    NativeStepTrackerPro ?? (NativeModules as Record<string, unknown>)[MODULE_NAME]
+function getNativeModule(): Spec {
+  const mod = nativeModuleOrNull();
+  if (mod) return mod;
+  // Android ships the module itself, so a missing one there is a linking
+  // problem. Anywhere else nothing registered it: the platform is not
+  // supported by what is installed.
+  if (Platform.OS === 'android') throw new StepTrackerError('E_UNKNOWN', LINKING_ERROR);
+  throw new StepTrackerError(
+    'E_UNSUPPORTED_PLATFORM',
+    Platform.OS === 'ios'
+      ? 'react-native-step-tracker-pro needs react-native-step-tracker-pro-ios on iOS ' +
+          '(install it, run pod install and rebuild).'
+      : `react-native-step-tracker-pro does not support ${Platform.OS}.`
   );
+}
+
+/**
+ * Whether a native step tracker is registered on this platform: always on
+ * Android once linked, and on iOS once `react-native-step-tracker-pro-ios`
+ * is installed. Call this before anything else.
+ */
+export function isSupported(): boolean {
+  return nativeModuleOrNull() != null;
 }
 
 let emitter: NativeEventEmitter | null = null;
@@ -117,12 +132,6 @@ type Subscription = { remove(): void };
  * of their own.
  */
 const subscriptions = new Map<StepTrackerEvent, Set<Subscription>>();
-
-function nativeModuleOrNull(): Spec | null {
-  return (NativeStepTrackerPro ??
-    (NativeModules as Record<string, unknown>)[MODULE_NAME] ??
-    null) as Spec | null;
-}
 
 function subscribe(
   event: StepTrackerEvent,
@@ -403,8 +412,12 @@ const SNAPSHOT_PARTS: readonly VerificationSnapshotPart[] = [
   'healthConnectRecords',
 ];
 
+function isProjectNumber(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) > 0;
+}
+
 function assertCloudProjectNumber(value: unknown): void {
-  if (!(Number.isSafeInteger(value) && (value as number) > 0)) {
+  if (!isProjectNumber(value)) {
     throw new StepTrackerError(
       'E_INVALID_CONFIG',
       'cloudProjectNumber must be a positive integer'
@@ -997,13 +1010,21 @@ export const StepTracker = {
   },
 
   /**
-   * A Play Integrity token (standard request) bound to `requestHash`. Pass a
-   * signed snapshot's `signature.payloadSha256`, and your Google Cloud
-   * project number. Your server decrypts the token with Google and checks the
-   * app, device and account verdicts and that the hash matches. Needs your
-   * app to add `com.google.android.play:integrity`; rejects with
-   * `E_INTEGRITY_UNAVAILABLE` otherwise, and `E_INTEGRITY_FAILED` with Play's
-   * error code when Play refuses.
+   * A device-integrity token bound to `requestHash`. Pass a signed snapshot's
+   * `signature.payloadSha256`.
+   *
+   * On Android it is a Play Integrity token (standard request) and needs
+   * your Google Cloud project number. Your server decrypts it with Google
+   * and checks the app, device and account verdicts and that the hash
+   * matches. Needs your app to add `com.google.android.play:integrity`;
+   * rejects with `E_INTEGRITY_UNAVAILABLE` otherwise, and
+   * `E_INTEGRITY_FAILED` with Play's error code when Play refuses.
+   *
+   * On iOS (with `react-native-step-tracker-pro-ios`) it is an App Attest
+   * assertion over the hash, `provider: 'app_attest'`, and
+   * `cloudProjectNumber` is not needed - it is ignored when given. Rejects
+   * with `E_INTEGRITY_UNAVAILABLE` before `attestDevice()` has made an App
+   * Attest key.
    */
   async requestIntegrityToken(options: IntegrityTokenOptions): Promise<IntegrityToken> {
     const { requestHash, cloudProjectNumber } = options ?? ({} as IntegrityTokenOptions);
@@ -1017,9 +1038,14 @@ export const StepTracker = {
         'requestHash must be a string of 1–500 characters'
       );
     }
-    assertCloudProjectNumber(cloudProjectNumber);
+    // A Play concept: required where Play answers, ignored elsewhere.
+    if (Platform.OS === 'android') assertCloudProjectNumber(cloudProjectNumber);
+    const native: Record<string, unknown> = { requestHash };
+    if (Platform.OS === 'android' || isProjectNumber(cloudProjectNumber)) {
+      native.cloudProjectNumber = cloudProjectNumber;
+    }
     return call(() =>
-      getNativeModule().requestIntegrityToken({ requestHash, cloudProjectNumber })
+      getNativeModule().requestIntegrityToken(native)
     ) as Promise<IntegrityToken>;
   },
 
@@ -1031,10 +1057,15 @@ export const StepTracker = {
    * prepared is reused. Rejects like `requestIntegrityToken()`; on
    * `E_INTEGRITY_FAILED`, `error.details.retryable` says whether backing off
    * and calling again can succeed.
+   *
+   * On iOS there is nothing to prepare: it resolves at once, and
+   * `cloudProjectNumber` is optional and ignored.
    */
-  async prepareIntegrity(cloudProjectNumber: number): Promise<void> {
-    assertCloudProjectNumber(cloudProjectNumber);
-    await call(() => getNativeModule().prepareIntegrity(cloudProjectNumber));
+  async prepareIntegrity(cloudProjectNumber?: number): Promise<void> {
+    if (Platform.OS === 'android') assertCloudProjectNumber(cloudProjectNumber);
+    // The spec takes a number; 0 stands for "none" where it is not required.
+    const project = isProjectNumber(cloudProjectNumber) ? cloudProjectNumber : 0;
+    await call(() => getNativeModule().prepareIntegrity(project));
   },
 
   /**
@@ -1489,7 +1520,9 @@ export const StepTracker = {
     event: E,
     listener: (payload: StepTrackerEventMap[E]) => void
   ): EventSubscription {
-    if (Platform.OS !== 'android') return { remove: () => {} };
+    // Android subscribes as it always has. Elsewhere only a registered
+    // module has events to give; without one the subscription is a no-op.
+    if (Platform.OS !== 'android' && !nativeModuleOrNull()) return { remove: () => {} };
     return subscribe(event, listener as (payload: never) => void);
   },
 

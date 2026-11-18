@@ -112,7 +112,10 @@ object PermissionHelper {
             "bestSensor" to best,
             "sdkInt" to Build.VERSION.SDK_INT,
             "manufacturer" to Build.MANUFACTURER,
-            "model" to Build.MODEL
+            "model" to Build.MODEL,
+            // 2.11: the same keys react-native-step-tracker-pro-ios sends.
+            "platform" to "android",
+            "osVersion" to Build.VERSION.RELEASE
         )
     }
 
