@@ -107,6 +107,18 @@ class MirrorMinutesTest {
     }
 
     @Test
+    fun `minutes a process death kept out of the table still reach Health Connect`() {
+        // 107 counted; the last 7 were waiting in memory for a commit when
+        // the process was killed, so the table holds 100. The plan writes
+        // them as unplaced steps, away from every minute, and the records
+        // still add up to the count.
+        val plan = MinuteWritePlan.plan(listOf(m(540, 60), m(541, 40)), 107, dayStart, dayEnd)
+        assertEquals(7, plan.residual)
+        assertEquals(mapOf(t0 + 540 * minute to 60, t0 + 541 * minute to 40), plan.upserts)
+        assertEquals(107, records(plan).sumOf { it.third })
+    }
+
+    @Test
     fun `a day with no minutes is one record over the whole day`() {
         val plan = MinuteWritePlan.plan(emptyList(), 5_000, dayStart, dayEnd)
         assertEquals(5_000, plan.residual)

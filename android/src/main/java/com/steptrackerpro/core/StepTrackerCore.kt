@@ -603,6 +603,14 @@ class StepTrackerCore private constructor(context: Context) {
         // Owed by a process that died before it could add them. Last, so
         // everything the write touches is in place when it runs.
         if (state.lateSteps.isNotEmpty()) scheduleLateSteps(delayMs = 0L)
+        // The count as the last process left it, read before anything here
+        // can roll the day: the minutes that process had not written yet
+        // are put back against it - see [reconcileMinutes].
+        val atStart = engine.snapshot()
+        scope.launch(writeLane) {
+            runCatching { reconcileMinutes(atStart) }
+                .onFailure { android.util.Log.w(TAG, "Could not check the minutes against the count", it) }
+        }
     }
 
     fun config(): StepTrackerConfig = configStore.get()
@@ -649,6 +657,9 @@ class StepTrackerCore private constructor(context: Context) {
         ) {
             state.recordRemoteCredentialsChanged()
         }
+        // Minutes are recorded only while detection is on: whatever today
+        // counted on the other side of the change has none, on purpose.
+        if (previous.fraudDetectionEnabled != saved.fraudDetectionEnabled) markMinutesPartial()
         val changed = integrityRelevantChanges(previous, saved)
         if (changed.isNotEmpty()) {
             // Turning detection off is logged too, though nothing else is
@@ -1094,6 +1105,8 @@ class StepTrackerCore private constructor(context: Context) {
             engine.takeLateSteps()
         }
         integrity.onHistoryCleared()
+        // Today's minutes went with the rest; its count did not.
+        markMinutesPartial()
         val shownToday = otherDevicesSteps(engine.snapshot().date) > 0
         forgetOtherDevices(null)
         if (shownToday) {
@@ -1194,6 +1207,46 @@ class StepTrackerCore private constructor(context: Context) {
             runCatching { creditLateSteps() }
         }
         return totals
+    }
+
+    /**
+     * Puts back, untimed, the steps a process death took out of a day's
+     * minutes. The count is persisted with every sample, the minutes only on
+     * the next commit, so a process killed between the two left steps in the
+     * count that no minute holds - see [MinuteReconcile]. Run once per
+     * process, on the write lane, against [atStart]: the count as the last
+     * process left it. Whatever this process has recorded since is written
+     * first, read under the engine's lock with the count it belongs to, so
+     * nothing still in memory is taken for missing.
+     *
+     * @return the steps put back; 0 when the minutes already held the count.
+     */
+    suspend fun reconcileMinutes(atStart: StepSnapshot, now: Long = System.currentTimeMillis()): Int {
+        if (!integrity.enabled) return 0
+        val (live, drained) = synchronized(engine) { engine.snapshot() to integrity.timeline.drain() }
+        if (drained.isNotEmpty()) repository.addMinutes(drained)
+        // Still the same day: its count now. Closed since: the count it was
+        // left with, which no step observed in this process has added to.
+        val day = if (live.date == atStart.date) live else atStart
+        if (state.minutesPartialDate == day.date) return 0
+        val held = repository.minutes(day.date, day.date).sumOf { it.totalSteps }
+        val missing = MinuteReconcile.missing(
+            day.date, day.steps, day.recoveredSteps, day.gatedSteps, held, now
+        ) ?: return 0
+        repository.addMinutes(listOf(missing))
+        android.util.Log.w(
+            TAG,
+            "Minutes for ${day.date} held $held of ${day.steps - day.recoveredSteps - day.gatedSteps} " +
+                "counted steps; put back ${missing.untimedSteps} untimed at minute ${missing.minuteStart} - " +
+                "the last process stopped before writing them"
+        )
+        return missing.untimedSteps
+    }
+
+    /** Today's minutes are short of its count on purpose - see [StepStateStore.minutesPartialDate]. */
+    private fun markMinutesPartial() {
+        val today = engine.snapshot()
+        if (today.steps - today.recoveredSteps - today.gatedSteps > 0) state.minutesPartialDate = today.date
     }
 
     fun emitTrackingState(reason: String? = null) {
@@ -1669,7 +1722,10 @@ class StepTrackerCore private constructor(context: Context) {
         // Each list says whether it is being recorded, so an empty one reads
         // as "nothing happened" or "not recording" rather than either.
         if (SnapshotPart.MINUTES in include) {
-            integrity.flush()
+            // On the lane, like every other write of minutes: drained here and
+            // written a moment later, they would be missing from the table to a
+            // check of the minutes against the count running in between.
+            withContext(writeLane) { integrity.flush() }
             snapshot["minutesStatus"] = if (config().fraudDetectionEnabled) "enabled" else "disabled"
             snapshot["minutes"] = repository.minutes(date, date).map { it.toMap() }
         }

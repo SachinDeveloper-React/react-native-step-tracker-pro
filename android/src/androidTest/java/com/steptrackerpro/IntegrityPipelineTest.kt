@@ -1168,4 +1168,97 @@ class IntegrityPipelineTest {
             .filter { it["type"] == IntegrityEvent.MOTION_GATE && (it["at"] as Long) >= since && (it["detail"] as Map<*, *>)["enabled"] == true }
         assertEquals(1, enabled.size)
     }
+
+    /** The day's minutes, recovered and gated steps against its count: equal when nothing is missing. */
+    private suspend fun minutesAndCount(date: String): Pair<Int, Int> {
+        val day = core.engine.snapshot()
+        val held = core.repository.minutes(date, date).sumOf { it.totalSteps }
+        return held + day.recoveredSteps + day.gatedSteps to day.steps
+    }
+
+    /** A walk of [samples] readings, five steps three seconds apart, from [from]; returns the last reading. */
+    private fun walk(raw: Float, from: Long, samples: Int): Float {
+        var reading = raw
+        for (i in 1..samples) {
+            reading += 5f
+            core.engine.onCounterSample(reading, from + i * 3_000L)
+        }
+        return reading
+    }
+
+    @Test
+    fun minutesAProcessDeathLostArePutBackUntimed() = runBlocking {
+        val today = DateKeys.today()
+        val start = (System.currentTimeMillis() - 20 * 60_000L) / 60_000L * 60_000L
+        assumeTrue(DateKeys.of(start) == today)
+
+        var raw = 1_000f
+        core.engine.onCounterSample(raw, start - 1_000L)
+        raw = walk(raw, start, 20)
+        // A lump after more than a minute of silence: parked untimed.
+        raw += 95f
+        core.engine.onCounterSample(raw, start + 3 * 60_000L)
+        core.integrity.flush()
+        val (held, counted) = minutesAndCount(today)
+        assertEquals(counted, held)
+
+        // Seven more steps, then the process dies before the commit that
+        // would have written their minutes: the count kept them.
+        raw = walk(raw, start + 3 * 60_000L, 1) + 2f
+        core.engine.onCounterSample(raw, start + 3 * 60_000L + 4_000L)
+        core.integrity.timeline.clear()
+        val (short, total) = minutesAndCount(today)
+        assertEquals(7, total - short)
+
+        val restart = start + 10 * 60_000L + 30_000L
+        assertEquals(7, core.reconcileMinutes(core.engine.snapshot(), restart))
+        val (after, count) = minutesAndCount(today)
+        assertEquals(count, after)
+        val parked = core.repository.minutes(today, today).single { it.minuteStart == start + 10 * 60_000L }
+        assertEquals(0, parked.steps)
+        assertEquals(7, parked.untimedSteps)
+
+        // Squared once: a second look finds nothing missing.
+        assertEquals(0, core.reconcileMinutes(core.engine.snapshot(), restart))
+        assertEquals(count, minutesAndCount(today).first)
+    }
+
+    @Test
+    fun stepsStillInMemoryAreWrittenNotTakenForMissing() = runBlocking {
+        val today = DateKeys.today()
+        val start = (System.currentTimeMillis() - 20 * 60_000L) / 60_000L * 60_000L
+        assumeTrue(DateKeys.of(start) == today)
+
+        var raw = 1_000f
+        core.engine.onCounterSample(raw, start - 1_000L)
+        raw = walk(raw, start, 10)
+        core.integrity.flush()
+        // Counted by this process and not committed yet.
+        walk(raw, start + 60_000L, 3)
+
+        assertEquals(0, core.reconcileMinutes(core.engine.snapshot()))
+        val (held, counted) = minutesAndCount(today)
+        assertEquals(counted, held)
+    }
+
+    @Test
+    fun aDayWhoseMinutesAreShortOnPurposeIsLeftAlone() = runBlocking {
+        val today = DateKeys.today()
+        val start = (System.currentTimeMillis() - 20 * 60_000L) / 60_000L * 60_000L
+        assumeTrue(DateKeys.of(start) == today)
+
+        // Counted with detection off: no minutes, on purpose.
+        core.updateConfig(StepTrackerConfig(fraudDetectionEnabled = false))
+        var raw = 1_000f
+        core.engine.onCounterSample(raw, start - 1_000L)
+        raw = walk(raw, start, 10)
+        core.updateConfig(StepTrackerConfig(fraudDetectionEnabled = true))
+        assertEquals(today, core.state.minutesPartialDate)
+        walk(raw, start + 60_000L, 4)
+        core.integrity.flush()
+
+        assertEquals(0, core.reconcileMinutes(core.engine.snapshot()))
+        val (held, counted) = minutesAndCount(today)
+        assertEquals(50, counted - held)
+    }
 }

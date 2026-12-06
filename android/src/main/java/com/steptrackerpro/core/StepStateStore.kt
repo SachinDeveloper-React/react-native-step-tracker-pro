@@ -65,6 +65,18 @@ class StepStateStore(context: Context) {
         get() = prefs.getLong(KEY_COVERAGE_START, 0L)
         set(value) = prefs.edit().putLong(KEY_COVERAGE_START, value.coerceAtLeast(0L)).apply()
 
+    /**
+     * A day whose `step_minute` rows are short of its count on purpose:
+     * `fraudDetection.enabled` changed while it had steps, so the minutes
+     * before the change were never recorded, or `clearHistory()` deleted its
+     * minutes under a count that went on. A restart then does not read the
+     * gap as minutes a process death lost - see [MinuteReconcile]. Null for
+     * none.
+     */
+    var minutesPartialDate: String?
+        get() = prefs.getString(KEY_MINUTES_PARTIAL_DATE, null)
+        set(value) = prefs.edit().putString(KEY_MINUTES_PARTIAL_DATE, value).apply()
+
     /** Cached total so `getTodaySteps()` is instant even with the service dead. */
     var stepsToday: Int
         get() = prefs.getInt(KEY_STEPS_TODAY, 0)
@@ -628,6 +640,7 @@ class StepStateStore(context: Context) {
         private const val KEY_RECOVERED_TODAY = "recovered_today"
         private const val KEY_GATED_TODAY = "gated_today"
         private const val KEY_COVERAGE_START = "coverage_start_at"
+        private const val KEY_MINUTES_PARTIAL_DATE = "minutes_partial_date"
         private const val KEY_STATE = "tracking_state"
         private const val KEY_SOURCE = "sensor_source"
         private const val KEY_LAST_EVENT_AT = "last_event_at"

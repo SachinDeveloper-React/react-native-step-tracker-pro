@@ -104,4 +104,35 @@ class StepTimelineTest {
         // The oldest were dropped, not the newest.
         assertEquals(t0 + 10 * 60_000L, drained.first().minuteStart)
     }
+
+    @Test
+    fun `the shortfall is the counted steps no minute holds, never below zero`() {
+        // 326 counted, none recovered or gated, 231 timed + 95 untimed held.
+        assertEquals(0, MinuteReconcile.shortfall(326, 0, 0, 326))
+        // Seven steps the commit never reached.
+        assertEquals(7, MinuteReconcile.shortfall(507, 400, 0, 100))
+        assertEquals(7, MinuteReconcile.shortfall(547, 400, 40, 100))
+        // Minutes ahead of the count - late steps not yet added to their
+        // day - are left alone, not taken back.
+        assertEquals(0, MinuteReconcile.shortfall(100, 0, 0, 130))
+        assertEquals(0, MinuteReconcile.shortfall(100, 80, 40, 0))
+    }
+
+    @Test
+    fun `what is missing is parked untimed in the restart's minute, inside the day`() {
+        val day = DateKeys.today()
+        val start = DateKeys.startOfDayMillis(day)
+        val restart = start + 17 * 3_600_000L + 43 * 60_000L + 26_000L
+
+        val missing = MinuteReconcile.missing(day, 507, 400, 0, 100, restart)
+        assertEquals(MinuteSample(start + 17 * 3_600_000L + 43 * 60_000L, steps = 0, untimedSteps = 7), missing)
+        assertEquals(null, MinuteReconcile.missing(day, 507, 400, 0, 107, restart))
+
+        // A restart after midnight parks a closed day's steps in its last
+        // minute; a clock set back, in its first.
+        val end = DateKeys.endOfDayMillis(day)
+        assertEquals(MinuteAttribution.minuteOf(end), MinuteReconcile.parkingMinute(day, end + 600_000L))
+        assertEquals(start, MinuteReconcile.parkingMinute(day, start - 600_000L))
+        assertTrue(DateKeys.of(MinuteReconcile.parkingMinute(day, end + 600_000L)) == day)
+    }
 }

@@ -231,11 +231,69 @@ object MinuteAttribution {
 }
 
 /**
+ * Squares a day's stored minutes with its count after a process death.
+ *
+ * Every step of a day's count is in exactly one of three places: a minute
+ * of `step_minute` (timed or untimed), the day's `recoveredSteps` - credited
+ * in one go, so no minute holds them - or its `gatedSteps` - held back by
+ * the motion gate, which no minute holds either. So for every day
+ *
+ *     sum(steps + untimedSteps) + recoveredSteps + gatedSteps == stepsToday
+ *
+ * The count is persisted with every sample; the minutes wait in
+ * [StepTimeline] for the next commit. A process killed between the two -
+ * an OEM task killer, a swipe from Recents - keeps the steps and loses their
+ * minutes. On the next start they are put back untimed, since their minute
+ * is not known any more, in the minute the restart found them missing.
+ *
+ * Days the equation does not have to hold for, and that nothing here
+ * touches: a day on which `fraudDetection.enabled` changed while it had
+ * steps, or whose minutes `clearHistory()` deleted under a running count -
+ * see [StepStateStore.minutesPartialDate]; and a closed day that late steps
+ * are still owed to, whose minutes run ahead of its stored total until the
+ * steps are added to it. Minutes that hold more than the count are left as
+ * they are. Only the day the last process left off on is checked: a process
+ * killed in the moment between a day's end and its close's write - the
+ * day's final minutes are drained a moment after midnight, on the lane -
+ * leaves that closed day short, and nothing puts it back.
+ */
+object MinuteReconcile {
+
+    /** Steps the day's minutes should hold and do not; 0 when they hold all of them, or more. */
+    fun shortfall(steps: Int, recoveredSteps: Int, gatedSteps: Int, minuteSteps: Int): Int =
+        (steps - recoveredSteps.coerceAtLeast(0) - gatedSteps.coerceAtLeast(0) -
+            minuteSteps.coerceAtLeast(0)).coerceAtLeast(0)
+
+    /**
+     * The minute a shortfall is parked in: [now]'s, kept inside [date]. A
+     * restart after midnight finds the closed day's steps missing at its
+     * last minute; a clock set back, at its first.
+     */
+    fun parkingMinute(date: String, now: Long): Long =
+        MinuteAttribution.minuteOf(now.coerceIn(DateKeys.startOfDayMillis(date), DateKeys.endOfDayMillis(date)))
+
+    /** The untimed minute that squares [date] again, or null when nothing is missing. */
+    fun missing(
+        date: String,
+        steps: Int,
+        recoveredSteps: Int,
+        gatedSteps: Int,
+        minuteSteps: Int,
+        now: Long
+    ): MinuteSample? {
+        val short = shortfall(steps, recoveredSteps, gatedSteps, minuteSteps)
+        if (short <= 0) return null
+        return MinuteSample(parkingMinute(date, now), steps = 0, untimedSteps = short)
+    }
+}
+
+/**
  * Per-minute increments waiting to be written to `step_minute`. The sensor
  * thread records into it on every changed total; the core's write lane
  * drains it on every commit. In memory only for the seconds between the two,
  * and bounded, so a database that keeps failing costs integrity minutes and
- * never the count or the heap.
+ * never the count or the heap. What a process death takes out of it is put
+ * back, untimed, on the next start - see [MinuteReconcile].
  */
 class StepTimeline {
 

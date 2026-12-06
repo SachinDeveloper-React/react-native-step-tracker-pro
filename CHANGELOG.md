@@ -5,6 +5,52 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.13.1] - 2026-12-06
+
+A patch: a process killed between a step and the next database commit no
+longer leaves the day's stored minutes short of its count. No API change.
+
+### Fixed
+
+- **Steps a process death took out of a day's minutes are put back.** The
+  count is persisted with every sample. The per-minute integrity record
+  (`getVerificationSnapshot({ include: ['minutes'] })`) is written only on
+  the next commit, every `persistEveryNSteps` steps. A process killed in
+  between, by an OEM task killer or a swipe from Recents, kept up to
+  `persistEveryNSteps - 1` steps in `stepsToday` that no minute held. A
+  server checking the minutes against the count saw them as steps with no
+  time.
+
+  On the next start, once the new process has written whatever it has
+  recorded itself, the core checks the day the last process left off on:
+
+      sum(steps + untimedSteps) + recoveredSteps + gatedSteps == stepsToday
+
+  It puts any shortfall back as `untimedSteps` in the minute of the restart,
+  clamped to that day, and logs a warning (`StepTrackerPro`) saying how many
+  steps, which day and which minute. Their real minute is no longer known,
+  so they are not given a timed one. The check runs once per process, only
+  while `fraudDetection.enabled`, and only ever adds.
+
+  Days the equation is not expected to hold for, which the check leaves
+  alone:
+  - A day on which `fraudDetection.enabled` changed while it had steps.
+    Minutes are recorded only while detection is on.
+  - A day whose minutes `clearHistory()` deleted under a running count.
+  - A closed day still owed late steps. Its minutes run ahead of its stored
+    total until the steps are added.
+  - A day whose minutes already hold more than its count.
+  - A closed day whose process was killed in the moment after midnight,
+    before the day's final minutes were written. Only the day the last
+    process left off on is checked, so that day stays short.
+
+- **The Health Connect per-minute mirror** needs no repair. A plan's
+  residual record already writes the steps that no stored minute holds, so
+  the day's Health Connect total still matches the count after a kill.
+- **The minutes part of `getVerificationSnapshot()`** now writes its pending
+  minutes on the same lane as every other write of minutes. Previously, a
+  read of the minutes in between could miss them.
+
 ## [2.13.0] - 2026-12-06
 
 A minor release that lets the notification show the count a server
