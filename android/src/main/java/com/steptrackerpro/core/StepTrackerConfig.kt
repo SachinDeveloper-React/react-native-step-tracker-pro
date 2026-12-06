@@ -183,6 +183,13 @@ data class StepTrackerConfig(
      */
     val watchdogEnabled: Boolean = true,
     /**
+     * Re-launch the service when an Activity Recognition transition wakes a
+     * process that was killed while tracking is supposed to be on. Only acts
+     * when transitions are requested at all (`motionGate` or
+     * `fraudDetection.activityRecognition`).
+     */
+    val restartOnActivity: Boolean = true,
+    /**
      * Count with a software pedometer over the accelerometer when the device
      * has neither step sensor. Costs battery - the CPU has to stay awake to
      * sample - so it is only ever a last resort, never a preference.
@@ -445,6 +452,7 @@ data class StepTrackerConfig(
         put("gapRecovery", gapRecovery)
         put("gapRecoveryMaxSteps", gapRecoveryMaxSteps)
         put("watchdogEnabled", watchdogEnabled)
+        put("restartOnActivity", restartOnActivity)
         put("accelerometerFallback", accelerometerFallback)
         put("accelerometerWakeLock", accelerometerWakeLock)
         put("accelerometerThreshold", accelerometerThreshold)
@@ -576,6 +584,7 @@ data class StepTrackerConfig(
                 gapRecovery = json.optString("gapRecovery", fallback.gapRecovery),
                 gapRecoveryMaxSteps = json.optInt("gapRecoveryMaxSteps", fallback.gapRecoveryMaxSteps),
                 watchdogEnabled = json.optBoolean("watchdogEnabled", fallback.watchdogEnabled),
+                restartOnActivity = json.optBoolean("restartOnActivity", fallback.restartOnActivity),
                 accelerometerFallback = json.optBoolean(
                     "accelerometerFallback", fallback.accelerometerFallback
                 ),

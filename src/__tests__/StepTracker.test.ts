@@ -248,6 +248,12 @@ describe('initialize()', () => {
     expect(DEFAULT_CONFIG.gapRecoveryMaxSteps).toBe(20000);
   });
 
+  it('passes restartOnActivity through untouched, on by default', async () => {
+    await StepTracker.initialize({ restartOnActivity: false });
+    expect(native.calledWith('initialize')[0]![0]).toEqual({ restartOnActivity: false });
+    expect(DEFAULT_CONFIG.restartOnActivity).toBe(true);
+  });
+
   it('round-trips healthConnectIgnoreManualEntries through initialize() and getConfig()', async () => {
     // The flag is a plain pass-through: JS neither defaults it nor rewrites
     // it, so an app that never sets it sends nothing and the native default

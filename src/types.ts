@@ -255,6 +255,17 @@ export interface StepTrackerConfig {
    */
   watchdogEnabled?: boolean;
   /**
+   * Re-launch the service when an Activity Recognition transition wakes a
+   * process that an OEM task killer removed - swiped from Recents on skins
+   * that also drop `START_STICKY` and the watchdog. Default true. Play
+   * Services delivers transitions to a killed (not force-stopped) process,
+   * and Android 12+ allows a foreground-service start from one, so this needs
+   * no battery exemption. Only acts when transitions are requested at all:
+   * `motionGate.enabled` or `fraudDetection.activityRecognition`, with Play
+   * Services location in the app. The recovery is reported as `'activity'`.
+   */
+  restartOnActivity?: boolean;
+  /**
    * On a phone with neither `TYPE_STEP_COUNTER` nor `TYPE_STEP_DETECTOR`,
    * count with a software pedometer over the accelerometer instead of
    * refusing to start. Default true. Never used when a step sensor exists.
@@ -2082,7 +2093,7 @@ export interface TrackingHealth {
   lastSensorEventAt: number;
   /** Epoch ms of the last time the service was brought back by something other than the user. */
   lastRecoveryAt: number;
-  /** `'sticky' | 'boot' | 'watchdog' | 'foreground' | 'initialize'`, or null. */
+  /** `'sticky' | 'boot' | 'watchdog' | 'activity' | 'foreground' | 'initialize'`, or null. */
   lastRecoveryReason: string | null;
   /** Recoveries since the user last pressed start. High means an OEM is killing the service. */
   recoveryCount: number;

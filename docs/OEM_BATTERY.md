@@ -34,19 +34,30 @@ phones where the watchdog and the autostart step below matter most.
 
 ## What the package does on its own
 
-Four recovery paths, in the order they are likely to fire:
+Five recovery paths, in the order they are likely to fire:
 
 | Path | When | Needs |
 |---|---|---|
 | `START_STICKY` restart | the OS honours it | nothing (stock Android; OEMs often skip it) |
 | **Foreground restart** | the user opens the app (`onHostResume`), or calls `initialize()` / `getTrackingHealth()` | nothing — a foregrounded app may always start its service |
 | **Watchdog** | every 15 minutes, when the user has tracking on and no service instance exists | Android 12+: the battery-optimisation exemption, or the start is refused |
+| **Activity transition** | an Activity Recognition transition (walking, still, in a vehicle…) wakes the killed process, the user has tracking on and no service instance exists | Activity Recognition on (`motionGate` or `fraudDetection.activityRecognition`, with Play Services location in the app); `restartOnActivity` (default true) |
 | Boot receiver | reboot, app update | `autoStartOnBoot` (default true) |
 
 The foreground restart is the one that always works. It means an OEM kill
 costs at most "the notification was gone until the user next opened the app".
 The watchdog is what closes even that gap, and the battery exemption is what
 lets it.
+
+Some skins kill the process when the app is swiped from Recents and then drop
+both the `START_STICKY` restart and the watchdog's start. Play Services still
+delivers Activity Recognition transitions to a process that was killed (not
+force-stopped), and Android 12+ allows a foreground-service start from one, so
+the first transition after the kill — usually the user starting to walk —
+brings the service back without the battery exemption. It only fires when
+Activity Recognition is on; the recovery is reported as
+`lastRecoveryReason: 'activity'`. Set `restartOnActivity: false` to leave
+recovery to the other paths.
 
 `getTrackingHealth()` reports all of this:
 
@@ -205,7 +216,7 @@ adb shell am force-stop <applicationId>          # does NOT trigger START_STICKY
 adb shell am kill <applicationId>                # does, on stock
 
 # watch the recovery
-adb logcat -s StepTrackerService StepTrackerWatchdog StepTrackerBoot
+adb logcat -s StepTrackerService StepTrackerWatchdog StepTrackerBoot StepTrackerAR
 adb shell run-as <applicationId> cat shared_prefs/StepTrackerProState.xml \
   | grep -E 'heartbeat|recovery|steps_today'
 ```

@@ -36,6 +36,7 @@ export const DEFAULT_CONFIG: Required<
     | 'gapRecovery'
     | 'gapRecoveryMaxSteps'
     | 'watchdogEnabled'
+    | 'restartOnActivity'
     | 'accelerometerFallback'
     | 'accelerometerWakeLock'
     | 'accelerometerThreshold'
@@ -76,6 +77,7 @@ export const DEFAULT_CONFIG: Required<
   gapRecovery: 'split',
   gapRecoveryMaxSteps: 20000,
   watchdogEnabled: true,
+  restartOnActivity: true,
   accelerometerFallback: true,
   accelerometerWakeLock: true,
   accelerometerThreshold: 0.9,

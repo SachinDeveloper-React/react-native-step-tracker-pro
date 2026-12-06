@@ -5,6 +5,30 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.12.0] - 2026-12-06
+
+A minor release that lets an Activity Recognition transition bring back a
+service an OEM killed. On skins that kill the process when the app is swiped
+from Recents and then drop both the `START_STICKY` restart and the watchdog's
+start, the service stayed dead until the app was opened, and the steps walked
+meanwhile came back as one recovered lump.
+
+### Added
+
+- **`restartOnActivity`** (default `true`). Play Services delivers Activity
+  Recognition transitions to a killed (not force-stopped) process; the
+  transition receiver now also starts the service when the tracker is
+  initialised, the user wants tracking on, no service instance exists and
+  the permissions to count are still held. Android 12+ allows a
+  foreground-service start from a transition, so no battery exemption is
+  needed. It only acts when Activity Recognition is on (`motionGate` or
+  `fraudDetection.activityRecognition`, with Play Services location in the
+  app). A refused start is logged and left to the watchdog and the next app
+  foreground; nothing is thrown.
+- `'activity'` as a `TrackingHealth.lastRecoveryReason`; it counts towards
+  `recoveryCount` and `lastRecoveryAt` like `'watchdog'`, and
+  `trackingStateChanged` reports it as `'restored_activity'`.
+
 ## [2.11.0] - 2026-11-18
 
 A minor release that lets an iOS implementation plug in. This package still

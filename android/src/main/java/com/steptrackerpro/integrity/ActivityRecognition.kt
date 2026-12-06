@@ -11,6 +11,7 @@ import android.util.Log
 import com.steptrackerpro.core.ActivityEvent
 import com.steptrackerpro.core.ActivityState
 import com.steptrackerpro.core.StepTrackerCore
+import com.steptrackerpro.service.ServiceCommands
 import com.steptrackerpro.util.PermissionHelper
 
 /**
@@ -250,7 +251,16 @@ object ActivityRecognitionBridge {
     }
 }
 
-/** Receives Play Services' transition results and hands them to the core. */
+/**
+ * Receives Play Services' transition results and hands them to the core.
+ *
+ * Play Services delivers them to a process that was killed but not
+ * force-stopped, which makes a transition one more chance to bring back a
+ * service that an OEM task killer removed and whose `START_STICKY` and
+ * watchdog restarts were dropped. Android 12+ allows a foreground-service
+ * start from an Activity Recognition transition, so this one needs no
+ * battery exemption.
+ */
 class ActivityTransitionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ActivityRecognitionBridge.ACTION) return
@@ -258,6 +268,41 @@ class ActivityTransitionReceiver : BroadcastReceiver() {
         val events = runCatching { ActivityRecognitionBridge.Gms.eventsOf(intent) }.getOrNull() ?: return
         if (events.isEmpty()) return
         runCatching { StepTrackerCore.get(context).onActivityEvents(events) }
-            .onFailure { Log.w("StepTrackerAR", "Activity transition could not be applied", it) }
+            .onFailure { Log.w(TAG, "Activity transition could not be applied", it) }
+        restartIfDead(context)
+    }
+
+    private fun restartIfDead(context: Context) {
+        runCatching {
+            val core = StepTrackerCore.get(context)
+            val restart = shouldRestartService(
+                initialized = core.isInitialized(),
+                restartOnActivity = core.config().restartOnActivity,
+                serviceLooksDead = core.serviceLooksDead(),
+                canStartTracking = PermissionHelper.canStartTracking(context)
+            )
+            if (restart && !ServiceCommands.tryStart(context, recoveredBy = RECOVERED_BY)) {
+                Log.w(TAG, "Service looks dead but a start from an activity transition was refused; " +
+                    "the watchdog or the next app foreground will retry")
+            }
+        }.onFailure { Log.w(TAG, "Could not check the service after an activity transition", it) }
+    }
+
+    companion object {
+        private const val TAG = "StepTrackerAR"
+        internal const val RECOVERED_BY = "activity"
+
+        /**
+         * Whether a transition should start the service: the app has
+         * initialised the tracker, has not turned this off, the user wants
+         * tracking on but no service exists, and the permissions to count
+         * are still held.
+         */
+        internal fun shouldRestartService(
+            initialized: Boolean,
+            restartOnActivity: Boolean,
+            serviceLooksDead: Boolean,
+            canStartTracking: Boolean
+        ): Boolean = initialized && restartOnActivity && serviceLooksDead && canStartTracking
     }
 }

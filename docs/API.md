@@ -123,7 +123,7 @@ Whether tracking is actually working, as opposed to merely marked running.
   heartbeatAgeMs: 5400000,
   lastSensorEventAt: 1757579000000,
   lastRecoveryAt: 1757570000000,
-  lastRecoveryReason: 'watchdog',   // 'sticky' | 'boot' | 'watchdog' | 'foreground' | 'initialize'
+  lastRecoveryReason: 'watchdog',   // 'sticky' | 'boot' | 'watchdog' | 'activity' | 'foreground' | 'initialize'
   recoveryCount: 4,             // since the user last pressed start
   batteryOptimizationEnabled: true,
   aggressiveOem: true,
@@ -2216,7 +2216,7 @@ warns once. Use `removeAllListeners()` when that is really what you mean.
 | `stepsChanged` | `StepSnapshot`. Throttled by `eventThrottleMs` (default 500 ms); also sent at once when `setOtherDevicesSteps()` moves today's total (2.6). |
 | `goalReached` | `{ type: 'daily' \| 'weekly' \| 'monthly', goal, steps, date, timestamp }`. Fires at most once per period for a goal - again if the goal is raised and the new one reached that period, never for a lower one (2.3.1). |
 | `goalProgressChanged` | `{ type, goal, steps, progress, date }`. Fires when the whole-percent bucket changes. |
-| `trackingStateChanged` | `{ state, source, reason }`. `reason` is `'started'`, `'boot'`, `'restored_sticky'`, `'restored_watchdog'`, `'restored_foreground'`, `'paused'`, `'no_sensor'`, etc. |
+| `trackingStateChanged` | `{ state, source, reason }`. `reason` is `'started'`, `'boot'`, `'restored_sticky'`, `'restored_watchdog'`, `'restored_activity'`, `'restored_foreground'`, `'paused'`, `'no_sensor'`, etc. |
 | `stepSourceChanged` | `ResolvedStepSource`. Fires when the app answering for the user's steps flips — a watch coming into range mid-morning, or a pin being changed. |
 | `healthConnectStatusChanged` | `HealthConnectStatus`. Fires after a permission request, a revoke, and on every foreground where the status moved — which is how you notice the user granting or revoking from outside the app. |
 | `dayChanged` | `{ previousDate, currentDate, previousDaySteps }`. Refetch your stats here. |
@@ -2280,6 +2280,7 @@ than replaying missed events. `useStepTracker` already does this.
 | `gapRecovery` | `'split'` | what to do with steps counted while the service was dead across midnight: `'split'` by time, `'today'`, `'today_capped'`, or `'drop'` — see [ARCHITECTURE.md](ARCHITECTURE.md#gap-recovery). An app that pays per step keeps `'split'`, the one policy that judges every step the tracker saw on the day it was taken; where a paid day must never change, `'drop'`. `'today'` and `'today_capped'` hand the current day, unjudged, what belonged to a closed day |
 | `gapRecoveryMaxSteps` | 20000 | under `'today_capped'`, the most one recovery may credit to the active day - a late batch from a closed day counting as one (2.4); the rest is dropped |
 | `watchdogEnabled` | `true` | 15-minute WorkManager job that restarts a killed service (needs the battery exemption on Android 12+) |
+| `restartOnActivity` | `true` | restart a killed service when an Activity Recognition transition wakes the process (2.12); no battery exemption needed. Only acts when Activity Recognition is on — `motionGate` or `fraudDetection.activityRecognition`, with Play Services location in the app. Reported as `lastRecoveryReason: 'activity'` — see [OEM_BATTERY.md](OEM_BATTERY.md#what-the-package-does-on-its-own) |
 | `accelerometerFallback` | `true` | count over the accelerometer on phones with neither step sensor — see [ARCHITECTURE.md](ARCHITECTURE.md#the-accelerometer-fallback) |
 | `accelerometerWakeLock` | `true` | hold a partial wake lock while sampling a non-wake-up accelerometer, so counting survives the screen going off |
 | `accelerometerThreshold` | `0.9` | m/s² of linear acceleration that counts as a step; raise for vehicle false positives, lower for missed gentle walks |
