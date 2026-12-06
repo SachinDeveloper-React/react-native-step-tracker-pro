@@ -42,6 +42,21 @@ export interface StepTrackerConfig {
    */
   notificationTitle?: string;
   notificationText?: string;
+  /**
+   * Which count the notification draws. `'all'` (default) is every step the
+   * day is credited with - the number `getTodaySteps()` and every other read
+   * return. `'observed'` takes off what gap recovery credited in one go
+   * after the service was killed (`recoveredSteps`) and, under
+   * `fraudDetection.mode: 'flag'`, the steps the integrity checks flagged
+   * (`suspectSteps`; exclude mode has already taken them out), so the
+   * notification matches a server that credits only steps seen live. It
+   * applies only while the day is this device's own count: when a Health
+   * Connect source wins the day, its count is drawn unchanged. Steps from
+   * `setOtherDevicesSteps()` stay added either way. Distance, calories and
+   * the goal follow the drawn count. Only the notification changes; no read
+   * does.
+   */
+  notificationCount?: 'all' | 'observed';
   /** Drawable name in the host app, e.g. 'ic_stat_steps'. Falls back to a bundled icon. */
   notificationIcon?: string;
   /** Notification channel name shown in Android settings. */

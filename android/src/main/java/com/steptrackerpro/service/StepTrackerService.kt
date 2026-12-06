@@ -931,7 +931,7 @@ class StepTrackerService : Service(), SensorEventListener {
     private fun promoteToForeground(reportFailure: Boolean = true): Boolean {
         val config = core.config()
         notifications.ensureChannel(config)
-        val notification = notifications.build(core.displaySnapshot(), config, core.metrics)
+        val notification = notifications.build(core.notificationSnapshot(), config, core.metrics)
         return runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(
@@ -965,8 +965,10 @@ class StepTrackerService : Service(), SensorEventListener {
         val now = SystemClock.elapsedRealtime()
         // Deduped on the number actually drawn, not on this device's raw count.
         // While a wearable owns the day the phone's counter keeps moving without
-        // changing anything visible, and redrawing for that is pure wakeups.
-        val snapshot = core.displaySnapshot()
+        // changing anything visible, and redrawing for that is pure wakeups;
+        // under `notificationCount: 'observed'` the drawn number is the
+        // observed one.
+        val snapshot = core.notificationSnapshot()
         if (!force) {
             if (snapshot.steps == lastNotifiedSteps) return
             val wait = config.notificationThrottleMs - (now - lastNotificationAt)

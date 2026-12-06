@@ -5,6 +5,28 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.13.0] - 2026-12-06
+
+A minor release that lets the notification show the count a server
+verifies. The notification draws every step the day is credited with,
+including steps gap recovery credited in one go after an OEM kill and, in
+flag mode, steps the integrity checks flagged; an app that pays only for
+steps seen live shows a smaller number, and the two disagreed. Nothing
+changes unless an app opts in.
+
+### Added
+
+- **`notificationCount`**: `'all'` (default, unchanged) or `'observed'`.
+  Under `'observed'` the notification draws the day's count less
+  `recoveredSteps` and, under `fraudDetection.mode: 'flag'`, less
+  `suspectSteps` (exclude mode has already taken them out), never below 0.
+  It applies only while the day is this device's own count: when a Health
+  Connect source wins the day its count is drawn unchanged. Steps from
+  `setOtherDevicesSteps()` stay added. Distance, calories and the goal are
+  re-derived for the drawn count, and redraws are deduped on that count.
+  `getTodaySteps()`, `stepsChanged` and every other read are unchanged.
+  Any other value is rejected with `E_INVALID_CONFIG`.
+
 ## [2.12.0] - 2026-12-06
 
 A minor release that lets an Activity Recognition transition bring back a

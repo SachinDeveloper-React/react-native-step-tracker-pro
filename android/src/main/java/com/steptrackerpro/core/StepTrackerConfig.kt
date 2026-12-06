@@ -41,6 +41,13 @@ data class StepTrackerConfig(
      * [DistanceUnit].
      */
     val notificationDistanceUnit: String = DistanceUnit.KM,
+    /**
+     * Which count the notification draws: `all` (default) - every step the
+     * day is credited with, as every JS read reports it - or `observed` -
+     * the same less what gap recovery credited in one go and, in flag mode,
+     * the steps the integrity checks flagged. See [NotificationCount].
+     */
+    val notificationCount: String = NOTIFICATION_COUNT_ALL,
     val notificationThrottleMs: Long = 1_000L,
     val eventThrottleMs: Long = 500L,
     val persistEveryNSteps: Int = 10,
@@ -339,6 +346,11 @@ data class StepTrackerConfig(
         wearableAllowlist = wearableAllowlist.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         notificationLockScreen = if (notificationLockScreen == LOCK_SCREEN_PUBLIC) LOCK_SCREEN_PUBLIC else LOCK_SCREEN_PRIVATE,
         notificationDistanceUnit = DistanceUnit.from(notificationDistanceUnit),
+        notificationCount = if (notificationCount == NOTIFICATION_COUNT_OBSERVED) {
+            NOTIFICATION_COUNT_OBSERVED
+        } else {
+            NOTIFICATION_COUNT_ALL
+        },
         healthConnectReadTypes = com.steptrackerpro.health.HealthConnectManager.ReadType
             .parse(healthConnectReadTypes)
             .sortedBy { it.ordinal }
@@ -422,6 +434,7 @@ data class StepTrackerConfig(
         put("notificationActions", notificationActions)
         put("notificationLockScreen", notificationLockScreen)
         put("notificationDistanceUnit", notificationDistanceUnit)
+        put("notificationCount", notificationCount)
         put("notificationThrottleMs", notificationThrottleMs)
         put("eventThrottleMs", eventThrottleMs)
         put("persistEveryNSteps", persistEveryNSteps)
@@ -479,6 +492,8 @@ data class StepTrackerConfig(
     companion object {
         const val LOCK_SCREEN_PRIVATE = "private"
         const val LOCK_SCREEN_PUBLIC = "public"
+        const val NOTIFICATION_COUNT_ALL = "all"
+        const val NOTIFICATION_COUNT_OBSERVED = "observed"
 
         /** `healthConnectReadTypes` when unset: all three, as before 2.1. */
         val DEFAULT_READ_TYPES: List<String> = listOf("steps", "distance", "totalCalories")
@@ -526,6 +541,7 @@ data class StepTrackerConfig(
                 notificationDistanceUnit = json.optString(
                     "notificationDistanceUnit", fallback.notificationDistanceUnit
                 ),
+                notificationCount = json.optString("notificationCount", fallback.notificationCount),
                 notificationThrottleMs = json.optLong(
                     "notificationThrottleMs", fallback.notificationThrottleMs
                 ),

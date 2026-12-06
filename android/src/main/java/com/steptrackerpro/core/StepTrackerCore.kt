@@ -2225,6 +2225,41 @@ class StepTrackerCore private constructor(context: Context) {
     }
 
     /**
+     * The snapshot the notification draws: [displaySnapshot], or under
+     * `notificationCount: 'observed'` the same less what this device did not
+     * see taken live - see [NotificationCount.observed] - with distance,
+     * calories and the goal re-derived for that count. Only the notification:
+     * every JS read keeps [displaySnapshot]'s count.
+     */
+    fun notificationSnapshot(): StepSnapshot {
+        val base = engine.snapshot()
+        val resolution = resolveFromCache(totalsOf(base))
+        val shown = displaySnapshot(base, resolution)
+        val config = config()
+        if (config.notificationCount != StepTrackerConfig.NOTIFICATION_COUNT_OBSERVED) return shown
+        // displaySnapshot adds other devices' steps only when there are some.
+        val other = otherDevicesSteps(base.date).coerceAtLeast(0)
+        val count = NotificationCount.observed(
+            steps = shown.steps - other,
+            recoveredSteps = base.recoveredSteps,
+            suspectSteps = shown.suspectSteps,
+            // Flagged steps are still in the count unless exclude mode took them out.
+            flagMode = !config.excludeSuspect,
+            externalSource = resolution.usedExternal,
+            otherDevicesSteps = other
+        )
+        if (count == shown.steps) return shown
+        val own = count - other
+        return shown.copy(
+            steps = count,
+            distance = metrics.distance(own) + metrics.distance(other),
+            calories = metrics.calories(own) + metrics.calories(other),
+            goalProgress = metrics.goalProgress(count, base.dailyGoal),
+            goalReached = base.dailyGoal > 0 && count >= base.dailyGoal
+        )
+    }
+
+    /**
      * Epoch millis from which this device has been counting today, for the
      * coverage split on Health Connect reads. Start of day unless a first-ever
      * reading (an install) said otherwise.

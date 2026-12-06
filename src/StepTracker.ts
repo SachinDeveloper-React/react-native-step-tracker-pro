@@ -561,6 +561,7 @@ function normaliseConfig(
     'mi',
     'auto',
   ]);
+  assertOneOf('notificationCount', config.notificationCount, ['all', 'observed']);
   assertList('healthConnectReadTypes', config.healthConnectReadTypes, READ_TYPES, {
     nonEmpty: true,
   });

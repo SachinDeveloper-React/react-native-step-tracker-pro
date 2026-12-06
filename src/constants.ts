@@ -14,6 +14,7 @@ export const DEFAULT_CONFIG: Required<
     | 'notificationActions'
     | 'notificationLockScreen'
     | 'notificationDistanceUnit'
+    | 'notificationCount'
     | 'notificationThrottleMs'
     | 'eventThrottleMs'
     | 'persistEveryNSteps'
@@ -55,6 +56,7 @@ export const DEFAULT_CONFIG: Required<
   notificationActions: true,
   notificationLockScreen: 'private',
   notificationDistanceUnit: 'km',
+  notificationCount: 'all',
   notificationThrottleMs: 1000,
   eventThrottleMs: 500,
   persistEveryNSteps: 10,

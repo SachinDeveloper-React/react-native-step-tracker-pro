@@ -145,6 +145,7 @@ const INVALID_CONFIGS: Array<[StepTrackerConfig, RegExp]> = [
   [{ dailyGoal: Number.NaN }, /dailyGoal/],
   [{ notificationLockScreen: 'hidden' as 'private' }, /notificationLockScreen/],
   [{ notificationDistanceUnit: 'miles' as 'mi' }, /notificationDistanceUnit/],
+  [{ notificationCount: 'verified' as 'observed' }, /notificationCount/],
   [{ healthConnectReadTypes: [] }, /healthConnectReadTypes/],
   [
     { healthConnectReadTypes: ['steps', 'heartRate' as 'steps'] },
@@ -252,6 +253,14 @@ describe('initialize()', () => {
     await StepTracker.initialize({ restartOnActivity: false });
     expect(native.calledWith('initialize')[0]![0]).toEqual({ restartOnActivity: false });
     expect(DEFAULT_CONFIG.restartOnActivity).toBe(true);
+  });
+
+  it('passes notificationCount through untouched, all by default', async () => {
+    await StepTracker.initialize({ notificationCount: 'observed' });
+    expect(native.calledWith('initialize')[0]![0]).toEqual({
+      notificationCount: 'observed',
+    });
+    expect(DEFAULT_CONFIG.notificationCount).toBe('all');
   });
 
   it('round-trips healthConnectIgnoreManualEntries through initialize() and getConfig()', async () => {
