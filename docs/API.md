@@ -2229,7 +2229,9 @@ warns once. Use `removeAllListeners()` when that is really what you mean.
 
 Events fire only while a React instance is alive. The service keeps counting and
 writing to the database regardless — on resume, call `getTodaySteps()` rather
-than replaying missed events. `useStepTracker` already does this.
+than replaying missed events. `useStepTracker` already does this. Native code
+that must hear of new steps with React gone has the
+[steps-due broadcast](#steps-due-broadcast).
 
 ---
 
@@ -2288,6 +2290,59 @@ than replaying missed events. `useStepTracker` already does this.
 | `motionSampling` | `{ enabled: false }` | `{ enabled?, windowSeconds?: 10, intervalMinutes?: 5 }` — periodic accelerometer windows reduced to features on device; see [`getMotionWindows`](#getmotionwindowsstartdate-enddate-promisemotionwindow). Patched key by key: a key left out keeps its value |
 | `motionWindowRetention` | 288 | how many motion windows to keep; a day at five-minute intervals |
 | `fraudDetection` | `{ enabled: false }` | `{ enabled?, mode?: 'flag' \| 'exclude', maxCadenceSpm?: 200, steadyCadenceMinutes?: 30, maxContinuousMinutes?: 180, maxDailySteps?: 50000, flagWhileCharging?: true, activityRecognition?: false }` — per-minute buckets, the event log and the fraud detector; `0` turns a threshold off. Patched key by key: `updateConfig({ fraudDetection: { mode: 'exclude' } })` changes the mode alone. See [Integrity checks](#integrity-checks) |
+
+| `stepsDueBroadcast` | `{ enabled: false }` | `{ enabled?, everySteps?: 500, everyMinutes?: 30, minGapMinutes?: 10 }` — Android (2.14): tell the app's own native code that steps are waiting to be uploaded, with no React instance alive. Patched key by key. See [Steps-due broadcast](#steps-due-broadcast) |
+
+### Steps-due broadcast
+
+`stepsDueBroadcast` (2.14, Android, off by default) is for an app that
+uploads through its own native code. The service sends an `Intent` with the
+action `com.steptrackerpro.action.STEPS_DUE` to the app's own package when
+either is true since the last one:
+
+- `everySteps` (500, an integer >= 1) new steps were counted **and**
+  `minGapMinutes` (10, an integer >= 0) have passed;
+- at least one new step was counted **and** `everyMinutes` (30, an integer
+  >= 1) have passed. `minGapMinutes` does not hold this one back.
+
+| Extra | Type | |
+|---|---|---|
+| `date` | String | `yyyy-MM-dd`, the day the steps were counted on |
+| `steps` | Int | this device's own count for that day |
+| `newSteps` | Int | of those, how many no earlier broadcast told of |
+
+- **The day is stored first.** The broadcast leaves after the database write
+  has landed, so a receiver that reads the day finds at least `steps`.
+- **Own steps only.** Health Connect sources and `setOtherDevicesSteps()`
+  are never counted in, nor what `motionGate` holds back or
+  `fraudDetection.mode: 'exclude'` takes out. Steps recovered after the
+  service was killed are new steps.
+- **A new day starts at zero**, while the two waits run on from the last
+  broadcast. Steps counted in the last minutes of a day may get no broadcast
+  of their own, so upload every day the server has not confirmed whenever
+  one arrives, not only `date`.
+- **With no broadcast yet** neither wait applies: steps already counted when
+  the option is turned on are told of at once. So it is after `resetToday()`,
+  `clearHistory()` or a `setCountFrom()` that starts today over, which
+  forget the last broadcast. After `clearHistory()` all of today's count is
+  new again.
+- **Restarts.** The last broadcast is stored once it has been handed to the
+  system. A restarted service does not repeat it, and steps still waiting
+  stay waiting. Only a process killed in the instant between the two sends
+  it again, so an upload should be safe to repeat.
+- **Clock changes.** A wall clock set back does not hold broadcasts until it
+  catches up.
+- **Not while paused or stopped.** What was counted before is told of after
+  the next start or resume.
+- **Best effort.** Every counted step asks, and so does the service's
+  once-a-minute heartbeat, which waits while the CPU sleeps. There is no
+  wake lock, and nothing is sent while the service is dead.
+- **A send that fails** is logged under `StepTrackerPro` and tried again a
+  minute later. Counting is not affected.
+
+Receive it with a manifest receiver with `exported="false"`; the README's
+*Uploading with the app closed* has one that enqueues the upload. On iOS the
+option is accepted and ignored.
 
 ---
 

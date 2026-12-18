@@ -45,6 +45,7 @@ export const DEFAULT_CONFIG: Required<
     | 'motionWindowRetention'
     | 'fraudDetection'
     | 'motionGate'
+    | 'stepsDueBroadcast'
   >
 > = {
   height: 170,
@@ -102,6 +103,12 @@ export const DEFAULT_CONFIG: Required<
     minPeakRatio: 0.12,
     maxZeroCrossingRate: 9,
     engageSeconds: 2,
+  },
+  stepsDueBroadcast: {
+    enabled: false,
+    everySteps: 500,
+    everyMinutes: 30,
+    minGapMinutes: 10,
   },
 };
 

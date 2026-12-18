@@ -1,6 +1,7 @@
 package com.steptrackerpro.core
 
 import android.content.Context
+import android.content.Intent
 import com.steptrackerpro.db.StepRepository
 import com.steptrackerpro.health.HealthConnectManager
 import com.steptrackerpro.health.StepContinuity
@@ -810,6 +811,100 @@ class StepTrackerCore private constructor(context: Context) {
             }
         }
         integrity.maybeEvaluate()
+        checkStepsDue()
+    }
+
+    // ---- steps due --------------------------------------------------------
+
+    /** A steps-due broadcast is being written and sent; one covers every step meanwhile. */
+    private val stepsDueQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * After a failure, the uptime before which it is not tried again: once a
+     * minute, not once a step. Visible so a test need not wait it out.
+     */
+    @Volatile
+    internal var stepsDueRetryAt = NEVER
+
+    /**
+     * Held from the write to the stored mark, and while a reset zeroes the
+     * count and forgets the mark: a broadcast in flight would otherwise
+     * leave behind the mark of a count that is gone.
+     */
+    private val stepsDueLock = Mutex()
+
+    /** How a steps-due broadcast leaves. A property so a test can make it fail. */
+    @Volatile
+    internal var sendStepsDue: (Intent) -> Unit = { appContext.sendBroadcast(it) }
+
+    /**
+     * Tells the host app when enough new steps are waiting to be uploaded -
+     * `stepsDueBroadcast`, see [StepsDue]. Asked for every changed count and
+     * on the service's heartbeat, which is what notices a walk that stopped
+     * short of `everySteps`. Off, it does nothing.
+     */
+    fun checkStepsDue() {
+        if (!config().stepsDueEnabled) return
+        if (android.os.SystemClock.elapsedRealtime() < stepsDueRetryAt) return
+        if (newStepsDue(totalsOf(engine.snapshot())) == 0) return
+        if (!stepsDueQueued.compareAndSet(false, true)) return
+        scope.launch(writeLane) {
+            try {
+                stepsDueLock.withLock { broadcastStepsDue() }
+            } catch (error: Exception) {
+                stepsDueRetryAt = android.os.SystemClock.elapsedRealtime() + HEARTBEAT_INTERVAL_MS
+                android.util.Log.w(TAG, "Could not send the steps-due broadcast", error)
+            } finally {
+                stepsDueQueued.set(false)
+            }
+        }
+    }
+
+    /**
+     * Writes the day, then tells the host about it, then remembers having
+     * done so. In that order: a receiver that reads the day finds the steps
+     * it was told of, and a failure or a process death before the last step
+     * leaves them waiting rather than forgotten.
+     */
+    private suspend fun broadcastStepsDue() {
+        val totals = engine.consumeCommit()
+        persist(totals)
+        // Asked again: a pause, a stop or a reset may have come first.
+        val newSteps = newStepsDue(totals)
+        if (newSteps == 0) return
+        val steps = ownSteps(totals)
+        sendStepsDue(
+            Intent(StepsDue.ACTION)
+                .setPackage(appContext.packageName)
+                .putExtra(StepsDue.EXTRA_DATE, totals.date)
+                .putExtra(StepsDue.EXTRA_STEPS, steps)
+                .putExtra(StepsDue.EXTRA_NEW_STEPS, newSteps)
+        )
+        state.stepsDueMark = StepsDue.Mark(totals.date, steps, System.currentTimeMillis())
+    }
+
+    private fun newStepsDue(totals: DayTotals): Int = StepsDue.newSteps(
+        config().stepsDueRules(),
+        running = !engine.paused && state.shouldAutoStart && state.trackingState == TrackingState.RUNNING,
+        mark = state.stepsDueMark,
+        date = totals.date,
+        steps = ownSteps(totals),
+        now = System.currentTimeMillis()
+    )
+
+    /**
+     * This device's own count, as the `device` policy shows it: without what
+     * the motion gate holds or exclude mode takes out, and with no Health
+     * Connect source or other device in it.
+     */
+    private fun ownSteps(totals: DayTotals): Int {
+        val suspect = integrity.liveSuspect(totals.date, totals.steps)
+        return adjusted(totals, suspect, integrity.excluded(suspect)).steps
+    }
+
+    /** Nothing was told of the count from here on. Under [stepsDueLock]. */
+    private fun forgetStepsDue() {
+        if (state.stepsDueMark != null) state.stepsDueMark = null
     }
 
     /**
@@ -1055,7 +1150,10 @@ class StepTrackerCore private constructor(context: Context) {
      * it. [log] records why, on the write lane, as today's minutes go.
      */
     private suspend fun restartToday(log: suspend (String) -> Unit): DayTotals {
-        engine.resetToday()
+        stepsDueLock.withLock {
+            engine.resetToday()
+            forgetStepsDue()
+        }
         // Steps held on a ride in progress were part of the count that just
         // went; nothing of it is owed to the one that starts here.
         vehicleGate?.forgetHeld()
@@ -1104,6 +1202,9 @@ class StepTrackerCore private constructor(context: Context) {
             repository.clear()
             engine.takeLateSteps()
         }
+        // Today's count goes on, and all of it is new to whoever it is
+        // uploaded for next.
+        stepsDueLock.withLock { forgetStepsDue() }
         integrity.onHistoryCleared()
         // Today's minutes went with the rest; its count did not.
         markMinutesPartial()
@@ -1198,15 +1299,18 @@ class StepTrackerCore private constructor(context: Context) {
     /** Writes whatever is in memory to the database. Called before shutdown. */
     fun flush(): DayTotals {
         val totals = engine.consumeCommit()
-        scope.launch(writeLane) {
-            repository.saveDay(totals)
-            runCatching { integrity.flush() }
-            runCatching { flushMirrorMinutes() }
-            // Late steps still waiting out their delay go now, while the
-            // process is sure to be here.
-            runCatching { creditLateSteps() }
-        }
+        scope.launch(writeLane) { persist(totals) }
         return totals
+    }
+
+    /** [flush]'s write, for a caller on the write lane that has to know it landed. */
+    private suspend fun persist(totals: DayTotals) {
+        repository.saveDay(totals)
+        runCatching { integrity.flush() }
+        runCatching { flushMirrorMinutes() }
+        // Late steps still waiting out their delay go now, while the
+        // process is sure to be here.
+        runCatching { creditLateSteps() }
     }
 
     /**

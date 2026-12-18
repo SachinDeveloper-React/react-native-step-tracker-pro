@@ -252,6 +252,33 @@ function assertFraudDetection(config: StepTrackerConfig): void {
   assertThreshold('maxDailySteps', fraud.maxDailySteps, 1000);
 }
 
+/** Counts and minutes are whole: the native side would cut a fraction off without saying so. */
+function assertStepsDueBroadcast(config: StepTrackerConfig): void {
+  const due = config.stepsDueBroadcast;
+  if (due == null) return;
+  if (typeof due !== 'object') {
+    throw new StepTrackerError('E_INVALID_CONFIG', 'stepsDueBroadcast must be an object');
+  }
+  if (due.enabled != null && typeof due.enabled !== 'boolean') {
+    throw new StepTrackerError(
+      'E_INVALID_CONFIG',
+      'stepsDueBroadcast.enabled must be a boolean'
+    );
+  }
+  const atLeast = (name: string, value: number | undefined, min: number): void => {
+    if (value == null) return;
+    if (!(Number.isInteger(value) && value >= min)) {
+      throw new StepTrackerError(
+        'E_INVALID_CONFIG',
+        `stepsDueBroadcast.${name} must be an integer >= ${min}`
+      );
+    }
+  };
+  atLeast('everySteps', due.everySteps, 1);
+  atLeast('everyMinutes', due.everyMinutes, 1);
+  atLeast('minGapMinutes', due.minGapMinutes, 0);
+}
+
 /**
  * A gate threshold the native side would silently move is a mistake worth
  * reporting. Only `stillVariance` is used from 2.9.0; the other four are
@@ -667,6 +694,7 @@ function normaliseConfig(
   }
   assertFraudDetection(config);
   assertMotionGate(config);
+  assertStepsDueBroadcast(config);
   if (
     config.remoteSyncAuth != null &&
     config.remoteSyncAuth !== 'headers' &&

@@ -115,6 +115,13 @@ const INVALID_CONFIGS: Array<[StepTrackerConfig, RegExp]> = [
     { motionGate: { enabled: true, maxZeroCrossingRate: 101 } },
     /motionGate.maxZeroCrossingRate/,
   ],
+  [{ stepsDueBroadcast: { enabled: true, everySteps: 0 } }, /everySteps/],
+  [{ stepsDueBroadcast: { enabled: true, everySteps: 99.5 } }, /everySteps/],
+  [{ stepsDueBroadcast: { enabled: true, everyMinutes: 0 } }, /everyMinutes/],
+  [{ stepsDueBroadcast: { enabled: true, everyMinutes: Number.NaN } }, /everyMinutes/],
+  [{ stepsDueBroadcast: { enabled: true, minGapMinutes: -1 } }, /minGapMinutes/],
+  [{ stepsDueBroadcast: { enabled: 1 as unknown as boolean } }, /enabled/],
+  [{ stepsDueBroadcast: true as unknown as { enabled: true } }, /stepsDueBroadcast/],
   [{ wearableAllowlist: ['com.example.band', ''] }, /wearableAllowlist/],
   [{ wearableAllowlist: 'com.example.band' as unknown as string[] }, /wearableAllowlist/],
   [{ gapRecoveryMaxSteps: Number.NaN }, /gapRecoveryMaxSteps/],
@@ -263,6 +270,18 @@ describe('initialize()', () => {
     expect(DEFAULT_CONFIG.notificationCount).toBe('all');
   });
 
+  it('passes stepsDueBroadcast through as one object, off by default', async () => {
+    const stepsDueBroadcast = { enabled: true, everySteps: 1, minGapMinutes: 0 };
+    await StepTracker.initialize({ stepsDueBroadcast });
+    expect(native.calledWith('initialize')[0]![0]).toEqual({ stepsDueBroadcast });
+    expect(DEFAULT_CONFIG.stepsDueBroadcast).toEqual({
+      enabled: false,
+      everySteps: 500,
+      everyMinutes: 30,
+      minGapMinutes: 10,
+    });
+  });
+
   it('round-trips healthConnectIgnoreManualEntries through initialize() and getConfig()', async () => {
     // The flag is a plain pass-through: JS neither defaults it nor rewrites
     // it, so an app that never sets it sends nothing and the native default
@@ -344,16 +363,18 @@ describe('updateConfig()', () => {
     });
   });
 
-  it('patches one key of fraudDetection, motionSampling or motionGate without restating enabled', async () => {
+  it('patches one key of a grouped option without restating enabled', async () => {
     // Native patches these objects key by key, so the types must not demand
     // `enabled` - this compiling is half the test.
     await StepTracker.updateConfig({ fraudDetection: { mode: 'exclude' } });
     await StepTracker.updateConfig({ motionSampling: { intervalMinutes: 2 } });
     await StepTracker.updateConfig({ motionGate: { engageSeconds: 5 } });
+    await StepTracker.updateConfig({ stepsDueBroadcast: { everySteps: 200 } });
     expect(native.calledWith('updateConfig')).toEqual([
       [{ fraudDetection: { mode: 'exclude' } }],
       [{ motionSampling: { intervalMinutes: 2 } }],
       [{ motionGate: { engageSeconds: 5 } }],
+      [{ stepsDueBroadcast: { everySteps: 200 } }],
     ]);
   });
 

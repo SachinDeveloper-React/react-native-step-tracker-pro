@@ -16,4 +16,15 @@
     <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
 
+    <application>
+        <!-- This manifest stands in for src/androidTest/AndroidManifest.xml, so its receiver is here too. -->
+        <receiver
+            android:name="com.steptrackerpro.StepsDueTestReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.steptrackerpro.action.STEPS_DUE" />
+            </intent-filter>
+        </receiver>
+    </application>
+
 </manifest>

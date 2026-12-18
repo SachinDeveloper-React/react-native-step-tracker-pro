@@ -5,6 +5,41 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.0] - 2026-12-18
+
+A minor release for an app that uploads steps through its own native code.
+The service counts with the app closed, but nothing told such an app there
+was something to send: it had to poll with WorkManager and start React each
+time, or wait to be opened. Nothing changes unless an app opts in.
+
+### Added
+
+- **`stepsDueBroadcast`** (Android, off by default):
+  `{ enabled, everySteps?: 500, everyMinutes?: 30, minGapMinutes?: 10 }`.
+  With it on, the service broadcasts
+  `com.steptrackerpro.action.STEPS_DUE` to the host app's own package, and
+  to no other, when either is true since the last broadcast:
+  - `everySteps` new steps were counted and `minGapMinutes` have passed;
+  - at least one new step was counted and `everyMinutes` have passed.
+
+  The extras are `date`, `steps` and `newSteps`. The day is written to the
+  database before the broadcast leaves. `steps` is this device's own count:
+  no Health Connect source, no `setOtherDevicesSteps()`, nothing
+  `motionGate` holds back or `fraudDetection.mode: 'exclude'` takes out.
+  Steps recovered after the service was killed count as new.
+
+  The last broadcast is stored, so a restarted service neither repeats it
+  nor forgets steps still waiting. `resetToday()`, `clearHistory()` and a
+  `setCountFrom()` that starts today over forget it. A clock set back does
+  not hold broadcasts until it catches up. Nothing is sent while paused or
+  stopped. A send that fails is logged and tried again a minute later, and
+  counting goes on.
+
+  No new permission, no wake lock and no network code: what to do with the
+  signal, and when, is the app's. The README has a receiver that enqueues
+  the upload. `updateConfig()` patches the option key by key, and a value out
+  of range is rejected with `E_INVALID_CONFIG`. iOS ignores the option.
+
 ## [2.13.1] - 2026-12-06
 
 A patch: a process killed between a step and the next database commit no

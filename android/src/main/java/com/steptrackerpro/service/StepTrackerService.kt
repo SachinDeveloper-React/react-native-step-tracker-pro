@@ -121,6 +121,8 @@ class StepTrackerService : Service(), SensorEventListener {
                 core.integrity.maybeEvaluate()
                 pushNotification()
             }
+            // Steps still waiting after the walk stopped: no sample will ask.
+            core.checkStepsDue()
             // An Activity Recognition request Play Services refused, or one
             // that waited on the permission, is made again: the motion gate
             // holds nothing without it. On the main thread, where the

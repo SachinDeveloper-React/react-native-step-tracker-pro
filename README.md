@@ -187,6 +187,85 @@ Recognition has noticed it. What 2.8 did instead - letting the
 accelerometer hold steps on its own - lost real walks, and is gone: see
 [docs/API.md](https://github.com/SachinDeveloper-React/react-native-step-tracker-pro/blob/release/2.10.0/docs/API.md#the-motion-gate).
 
+### Uploading with the app closed
+
+The service counts with the app closed. An app that uploads through its own
+native code can be told when there is something to send, with no React
+instance alive (Android, from 2.14):
+
+```ts
+await StepTracker.initialize({
+  stepsDueBroadcast: {
+    enabled: true, // default false
+    everySteps: 500, // this many new steps, and minGapMinutes passed
+    everyMinutes: 30, // or any new step, and this long passed
+    minGapMinutes: 10,
+  },
+});
+```
+
+The service then broadcasts `com.steptrackerpro.action.STEPS_DUE` to your
+own package, with `date` (`yyyy-MM-dd`), `steps` (this phone's own count for
+that day) and `newSteps` (those no earlier broadcast told of). The day is
+already in the database. Declare a receiver, closed to other apps:
+
+```xml
+<!-- android/app/src/main/AndroidManifest.xml, inside <application> -->
+<receiver android:name=".StepsDueReceiver" android:exported="false">
+  <intent-filter>
+    <action android:name="com.steptrackerpro.action.STEPS_DUE" />
+  </intent-filter>
+</receiver>
+```
+
+A receiver has only seconds to run, so it hands the upload to WorkManager,
+which waits for a network:
+
+```kotlin
+// android/app/build.gradle: implementation "androidx.work:work-runtime-ktx:2.9.1"
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+
+class StepsDueReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action != "com.steptrackerpro.action.STEPS_DUE") return
+    val upload = OneTimeWorkRequestBuilder<StepUploadWorker>()
+      .setConstraints(
+        Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+      )
+      .build()
+    // One at a time. REPLACE, not KEEP: an upload already running may have
+    // read the day before these steps were in it.
+    WorkManager.getInstance(context)
+      .enqueueUniqueWork("step-upload", ExistingWorkPolicy.REPLACE, upload)
+  }
+}
+
+class StepUploadWorker(context: Context, params: WorkerParameters) :
+  CoroutineWorker(context, params) {
+  // Your own upload. Read the days here, not in the receiver, so it sends
+  // what is true when the network is there. Every day your server has not
+  // confirmed, not only today: a walk just before midnight is told of by the
+  // next day's first broadcast.
+  override suspend fun doWork(): Result =
+    if (uploadUnsentDays(applicationContext)) Result.success() else Result.retry()
+}
+```
+
+Make the upload safe to repeat: a replaced one may already have reached your
+server. Timing is best effort. There is no wake lock, so the check for a walk
+that stopped short of `everySteps` waits while the phone sleeps, and nothing
+is sent while tracking is paused or stopped. The package's own uploader,
+`remoteSyncUrl`, does not need any of this.
+
 Stride length defaults to `height × 0.415` (male) / `0.413` (female) /
 `0.414` (unspecified); pass `strideLength` in metres to override. Calories use
 `0.57 kcal × body mass (kg) × distance (km)`, adjustable via
@@ -412,9 +491,9 @@ npm run test:android        # JVM, no device needed
 npm run test:android:device # instrumented engine tests on an emulator
 ```
 
-A hundred and ninety-one Jest tests cover config validation, the flows in
+Two hundred and thirty-seven Jest tests cover config validation, the flows in
 the JS layer, the typed and legacy event paths, the hooks' options,
-the shipped Jest mock and the Expo plugin. Two hundred and ninety JVM tests
+the shipped Jest mock and the Expo plugin. Three hundred and eighty-two JVM tests
 cover Health Connect's rate limits - the breaker, the windows, both
 providers' refusals, the grants check held back with them - a snapshot's
 records taken from its sources' read, countFrom's share of a record, range
@@ -425,18 +504,19 @@ policies, the accelerometer pedometer against synthetic gait, motion
 signatures against a synthetic walk and shake, the fraud detector against
 synthetic days, minute attribution and sensor timestamps, the
 notification's distance unit, when Health Connect allows a background read,
-and the remote payload — chiefly that a phone and a watch are never added together, that a
+when steps are due to be uploaded, and the remote payload — chiefly that a phone and a watch are never added together, that a
 phone-side app cannot inflate a covered day, that a typed-in number never
 becomes the day's number, that a car is not a walk, that a swing gadget is
 flagged while a treadmill is not, and that a walk delivered late in one batch
 with the screen off is not a shake, and that the motion gate holds a ride and
-never a walk. A hundred and five instrumented tests cover the
+never a walk. A hundred and fifteen instrumented tests cover the
 reboot, midnight, late-batch, overnight-kill, capped-recovery, sensor-jitter,
 pause, stop-and-start, countFrom and counter-reset paths by feeding samples
 to the engine directly, the
 Room migrations against real rows, and the integrity layer, the motion gate, sync
 bookkeeping and other devices' steps end to end through the real core,
-database and Keystore, the sealed remote-sync headers and the reboot log, so
+database and Keystore, the steps-due broadcast, the sealed remote-sync
+headers and the reboot log, so
 they run on an emulator with no step hardware; three more run the Health
 Connect reads against the platform's own provider when asked to. CI runs all
 of it on every push, plus the compatibility builds above.

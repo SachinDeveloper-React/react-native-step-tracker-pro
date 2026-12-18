@@ -92,6 +92,7 @@ export type {
   StepTrackerEvent,
   StepTrackerEventMap,
   StepsChangedEvent,
+  StepsDueBroadcastConfig,
   SuspiciousActivityEvent,
   SyncAuthFailedEvent,
   SyncEvent,

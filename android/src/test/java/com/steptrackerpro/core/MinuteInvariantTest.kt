@@ -216,7 +216,7 @@ class MinuteInvariantTest {
 }
 
 /** SharedPreferences in a map, applied at once: what a phone's file holds after a kill. */
-private class MemoryPrefs : SharedPreferences {
+internal class MemoryPrefs : SharedPreferences {
     private val values = HashMap<String, Any?>()
 
     override fun getAll(): MutableMap<String, *> = HashMap(values)

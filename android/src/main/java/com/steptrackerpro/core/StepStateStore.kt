@@ -545,6 +545,29 @@ class StepStateStore(context: Context) {
         get() = prefs.getLong(KEY_COUNT_FROM, 0L)
         set(value) = prefs.edit().putLong(KEY_COUNT_FROM, value.coerceAtLeast(0L)).apply()
 
+    /**
+     * The last steps-due broadcast, or null when none was sent or a reset
+     * forgot it. Written to disk before the setter returns: a process death
+     * right after a broadcast must not send it again. Not for the main or
+     * the sensor thread.
+     */
+    internal var stepsDueMark: StepsDue.Mark?
+        get() = prefs.getString(KEY_STEPS_DUE_DATE, null)?.let { date ->
+            StepsDue.Mark(date, prefs.getInt(KEY_STEPS_DUE_STEPS, 0), prefs.getLong(KEY_STEPS_DUE_AT, 0L))
+        }
+        @SuppressLint("ApplySharedPref") // The disk write before returning is the point.
+        set(value) {
+            val edit = prefs.edit()
+            if (value == null) {
+                edit.remove(KEY_STEPS_DUE_DATE).remove(KEY_STEPS_DUE_STEPS).remove(KEY_STEPS_DUE_AT)
+            } else {
+                edit.putString(KEY_STEPS_DUE_DATE, value.date)
+                    .putInt(KEY_STEPS_DUE_STEPS, value.steps)
+                    .putLong(KEY_STEPS_DUE_AT, value.at)
+            }
+            edit.commit()
+        }
+
     /** One atomic write for the hot path, instead of nine separate commits. */
     fun writeCounterState(
         bootId: Long,
@@ -588,6 +611,9 @@ class StepStateStore(context: Context) {
         private const val KEY_STOPPED_BY_USER = "stopped_by_user"
         private const val KEY_DROP_NEXT_GAP = "drop_next_gap"
         private const val KEY_COUNT_FROM = "count_from_at"
+        private const val KEY_STEPS_DUE_DATE = "steps_due_date"
+        private const val KEY_STEPS_DUE_STEPS = "steps_due_steps"
+        private const val KEY_STEPS_DUE_AT = "steps_due_at"
 
         /** `2026-09-29=312;2026-09-28=5`. Anything unreadable is dropped rather than guessed at. */
         fun encodeLateSteps(owed: Map<String, Int>): String =

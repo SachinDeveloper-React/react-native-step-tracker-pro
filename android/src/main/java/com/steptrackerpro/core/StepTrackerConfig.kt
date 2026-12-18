@@ -278,7 +278,17 @@ data class StepTrackerConfig(
     /** Not used from 2.9.0; kept so a stored or pushed config still parses. */
     val motionGateMaxZeroCrossingRate: Double = GateDefaults.MAX_ZERO_CROSSING_RATE,
     /** Not used from 2.9.0; kept so a stored or pushed config still parses. */
-    val motionGateEngageSeconds: Int = GateDefaults.ENGAGE_SECONDS
+    val motionGateEngageSeconds: Int = GateDefaults.ENGAGE_SECONDS,
+    /**
+     * Tell the host app, with a broadcast only it can receive, that new steps
+     * are waiting to be uploaded - with no React instance alive. Off by
+     * default. JS presents these four as `stepsDueBroadcast: { enabled,
+     * everySteps, everyMinutes, minGapMinutes }`; see [StepsDue].
+     */
+    val stepsDueEnabled: Boolean = false,
+    val stepsDueEverySteps: Int = StepsDue.DEFAULT_EVERY_STEPS,
+    val stepsDueEveryMinutes: Int = StepsDue.DEFAULT_EVERY_MINUTES,
+    val stepsDueMinGapMinutes: Int = StepsDue.DEFAULT_MIN_GAP_MINUTES
 ) {
 
     val integrityMode: IntegrityMode get() = IntegrityMode.from(fraudMode)
@@ -300,6 +310,13 @@ data class StepTrackerConfig(
      */
     val wantsActivityRecognition: Boolean
         get() = motionGateEnabled || (fraudDetectionEnabled && fraudActivityRecognition)
+
+    internal fun stepsDueRules(): StepsDue.Rules = StepsDue.Rules(
+        enabled = stepsDueEnabled,
+        everySteps = stepsDueEverySteps,
+        everyMinutes = stepsDueEveryMinutes,
+        minGapMinutes = stepsDueMinGapMinutes
+    )
 
     fun integrityRules(): IntegrityRules = IntegrityRules(
         maxCadenceSpm = fraudMaxCadenceSpm,
@@ -400,7 +417,10 @@ data class StepTrackerConfig(
         ) { it.coerceIn(1.0, 100.0) },
         motionGateEngageSeconds = motionGateEngageSeconds.coerceIn(
             0, GateDefaults.MAX_ENGAGE_SECONDS
-        )
+        ),
+        stepsDueEverySteps = stepsDueEverySteps.coerceAtLeast(1),
+        stepsDueEveryMinutes = stepsDueEveryMinutes.coerceAtLeast(1),
+        stepsDueMinGapMinutes = stepsDueMinGapMinutes.coerceAtLeast(0)
     )
 
     private inline fun offOr(value: Int, clamp: (Int) -> Int): Int = if (value <= 0) 0 else clamp(value)
@@ -487,6 +507,10 @@ data class StepTrackerConfig(
         put("motionGateMinPeakRatio", motionGateMinPeakRatio)
         put("motionGateMaxZeroCrossingRate", motionGateMaxZeroCrossingRate)
         put("motionGateEngageSeconds", motionGateEngageSeconds)
+        put("stepsDueEnabled", stepsDueEnabled)
+        put("stepsDueEverySteps", stepsDueEverySteps)
+        put("stepsDueEveryMinutes", stepsDueEveryMinutes)
+        put("stepsDueMinGapMinutes", stepsDueMinGapMinutes)
     }
 
     companion object {
@@ -655,7 +679,11 @@ data class StepTrackerConfig(
                 ),
                 motionGateEngageSeconds = json.optInt(
                     "motionGateEngageSeconds", fallback.motionGateEngageSeconds
-                )
+                ),
+                stepsDueEnabled = json.optBoolean("stepsDueEnabled", fallback.stepsDueEnabled),
+                stepsDueEverySteps = json.optInt("stepsDueEverySteps", fallback.stepsDueEverySteps),
+                stepsDueEveryMinutes = json.optInt("stepsDueEveryMinutes", fallback.stepsDueEveryMinutes),
+                stepsDueMinGapMinutes = json.optInt("stepsDueMinGapMinutes", fallback.stepsDueMinGapMinutes)
             )
         }
 

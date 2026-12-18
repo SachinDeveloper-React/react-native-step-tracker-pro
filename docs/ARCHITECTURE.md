@@ -845,6 +845,17 @@ module's code is identical on both; `StepTracker.addListener` picks the path
 by whether the typed emitter exists, and keeps its own registry of
 subscriptions so `removeAllListeners()` works on either.
 
+The event bus reaches JS only. An app's own native code is told of steps
+waiting to be uploaded by the steps-due broadcast (`stepsDueBroadcast`, off
+by default). `StepsDue.newSteps` decides, from the last broadcast's day,
+count and time in `StepStateStore`; `StepTrackerCore.checkStepsDue` asks it
+for every changed count and on the service's heartbeat. When one is due, one
+coroutine on the write lane writes the day, asks again, sends, and stores the
+new mark, in that order: a receiver finds the steps it was told of, and a
+death on the way leaves them waiting. A reset takes the same lock to zero the
+count and forget the mark, so a broadcast in flight cannot leave the mark of
+a count that is gone.
+
 ## Sync
 
 Three WorkManager jobs:

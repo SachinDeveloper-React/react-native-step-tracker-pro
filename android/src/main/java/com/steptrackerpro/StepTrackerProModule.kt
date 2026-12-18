@@ -1526,7 +1526,16 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
                 ?: current.motionGateMaxZeroCrossingRate,
             motionGateEngageSeconds = gate(patch)
                 ?.optInt("engageSeconds", current.motionGateEngageSeconds)
-                ?: current.motionGateEngageSeconds
+                ?: current.motionGateEngageSeconds,
+            // JS groups these under `stepsDueBroadcast`, patched key by key as well.
+            stepsDueEnabled = stepsDue(patch)?.optBoolean("enabled", current.stepsDueEnabled)
+                ?: current.stepsDueEnabled,
+            stepsDueEverySteps = stepsDue(patch)?.optInt("everySteps", current.stepsDueEverySteps)
+                ?: current.stepsDueEverySteps,
+            stepsDueEveryMinutes = stepsDue(patch)?.optInt("everyMinutes", current.stepsDueEveryMinutes)
+                ?: current.stepsDueEveryMinutes,
+            stepsDueMinGapMinutes = stepsDue(patch)?.optInt("minGapMinutes", current.stepsDueMinGapMinutes)
+                ?: current.stepsDueMinGapMinutes
         )
 
     private fun fraud(patch: ReadableMap): ReadableMap? =
@@ -1546,6 +1555,13 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
     private fun gate(patch: ReadableMap): ReadableMap? =
         if (patch.hasKey("motionGate") && !patch.isNull("motionGate")) {
             patch.getMap("motionGate")
+        } else {
+            null
+        }
+
+    private fun stepsDue(patch: ReadableMap): ReadableMap? =
+        if (patch.hasKey("stepsDueBroadcast") && !patch.isNull("stepsDueBroadcast")) {
+            patch.getMap("stepsDueBroadcast")
         } else {
             null
         }
@@ -1613,6 +1629,12 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
             "minPeakRatio" to config.motionGateMinPeakRatio,
             "maxZeroCrossingRate" to config.motionGateMaxZeroCrossingRate,
             "engageSeconds" to config.motionGateEngageSeconds
+        ),
+        "stepsDueBroadcast" to mapOf(
+            "enabled" to config.stepsDueEnabled,
+            "everySteps" to config.stepsDueEverySteps,
+            "everyMinutes" to config.stepsDueEveryMinutes,
+            "minGapMinutes" to config.stepsDueMinGapMinutes
         )
     )
 

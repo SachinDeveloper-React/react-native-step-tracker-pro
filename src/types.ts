@@ -324,6 +324,59 @@ export interface StepTrackerConfig {
    * `play-services-location` in the app. See {@link MotionGateConfig}.
    */
   motionGate?: MotionGateConfig;
+  /**
+   * Android: broadcast to your own app's native code when new steps are
+   * waiting to be uploaded, with no React instance alive. Default disabled.
+   * See {@link StepsDueBroadcastConfig}.
+   */
+  stepsDueBroadcast?: StepsDueBroadcastConfig;
+}
+
+/**
+ * A signal for an app that uploads steps through its own native code (2.14).
+ * The service counts with the app closed, and nothing told such an app there
+ * was something to send.
+ *
+ * With `enabled`, the service sends
+ * `com.steptrackerpro.action.STEPS_DUE` to your own package - no other app
+ * can receive it - when either is true since the last one:
+ *
+ * - `everySteps` new steps were counted and `minGapMinutes` have passed;
+ * - at least one new step was counted and `everyMinutes` have passed.
+ *
+ * Extras: `date` (String, `yyyy-MM-dd`), `steps` (Int, this device's own
+ * count for that day) and `newSteps` (Int, those no earlier broadcast told
+ * of). The day is in the database before the broadcast leaves. Steps from
+ * Health Connect and `setOtherDevicesSteps()` are never in it, nor what
+ * `motionGate` holds back or `fraudDetection.mode: 'exclude'` takes out.
+ * Steps recovered after the service was killed count as new.
+ *
+ * Nothing is sent while tracking is paused or stopped. The count starts
+ * again at midnight, so upload every day your server has not confirmed, not
+ * only `date`. `resetToday()`, `clearHistory()` and a `setCountFrom()` that
+ * starts today over forget the last broadcast. A walk that ends short of
+ * `everySteps` is noticed by a once-a-minute check that waits while the CPU
+ * sleeps: there is no wake lock, so it can be later than `everyMinutes`.
+ *
+ * Receive it with a manifest receiver; the README has one. iOS accepts the
+ * option and ignores it.
+ */
+export interface StepsDueBroadcastConfig {
+  /**
+   * Default false. Like every key here, one a patch leaves out keeps its
+   * current value: `updateConfig({ stepsDueBroadcast: { everySteps: 200 } })`
+   * changes the step count alone.
+   */
+  enabled?: boolean;
+  /** New steps that make an upload due. Default 500, an integer >= 1. */
+  everySteps?: number;
+  /** Minutes after which any new step does. Default 30, an integer >= 1. */
+  everyMinutes?: number;
+  /**
+   * The least minutes between two broadcasts made due by `everySteps`.
+   * Default 10, an integer >= 0. It does not hold `everyMinutes` back.
+   */
+  minGapMinutes?: number;
 }
 
 /**
