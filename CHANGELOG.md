@@ -5,6 +5,34 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.1] - 2026-12-18
+
+A patch: two options set from JS now reach the Android service, and
+`getConfig()` returns every option but the sync headers.
+
+### Fixed
+
+- **`notificationCount` (2.13.0) and `restartOnActivity` (2.12.0) had no
+  effect when set from JS.** `initialize()` and `updateConfig()` accepted
+  them, but the Android module never passed them on, so the notification
+  always drew the `'all'` count and an activity transition could always
+  restart a killed service. Both now apply, are kept by a patch that leaves
+  them out, and are returned by `getConfig()`.
+
+  **If your app already sets either one, it takes effect with this
+  version:** `notificationCount: 'observed'` can draw a smaller number than
+  before, and `restartOnActivity: false` leaves a killed service to the
+  other recovery paths. With neither set, nothing changes.
+- **`getConfig()` left out seven options on Android**, though setting them
+  worked: `notificationTitle`, `notificationText`, `notificationIcon`,
+  `notificationChannelName`, `notificationThrottleMs`, `eventThrottleMs` and
+  `persistEveryNSteps`. A text that was never set is `null`, as
+  `privacyPolicyUrl` already was. `remoteSyncHeaders` is still never
+  returned: it carries secrets.
+
+A new test fails when an option in `StepTrackerConfig` is missing from what
+the Android module applies or returns.
+
 ## [2.14.0] - 2026-12-18
 
 A minor release for an app that uploads steps through its own native code.

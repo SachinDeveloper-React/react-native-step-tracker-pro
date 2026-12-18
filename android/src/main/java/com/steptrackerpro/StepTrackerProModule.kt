@@ -1397,6 +1397,8 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
                 ?: current.notificationLockScreen,
             notificationDistanceUnit = patch.optString("notificationDistanceUnit", current.notificationDistanceUnit)
                 ?: current.notificationDistanceUnit,
+            notificationCount = patch.optString("notificationCount", current.notificationCount)
+                ?: current.notificationCount,
             notificationThrottleMs = patch.optLong(
                 "notificationThrottleMs", current.notificationThrottleMs
             ),
@@ -1471,6 +1473,7 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
             gapRecovery = patch.optString("gapRecovery", current.gapRecovery) ?: current.gapRecovery,
             gapRecoveryMaxSteps = patch.optInt("gapRecoveryMaxSteps", current.gapRecoveryMaxSteps),
             watchdogEnabled = patch.optBoolean("watchdogEnabled", current.watchdogEnabled),
+            restartOnActivity = patch.optBoolean("restartOnActivity", current.restartOnActivity),
             accelerometerFallback = patch.optBoolean(
                 "accelerometerFallback", current.accelerometerFallback
             ),
@@ -1576,9 +1579,17 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
         "monthlyGoal" to config.monthlyGoal,
         "calorieCoefficient" to config.calorieCoefficient,
         "historyRetentionDays" to config.historyRetentionDays,
+        "notificationTitle" to config.notificationTitle,
+        "notificationText" to config.notificationText,
+        "notificationIcon" to config.notificationIcon,
+        "notificationChannelName" to config.notificationChannelName,
         "notificationActions" to config.notificationActions,
         "notificationLockScreen" to config.notificationLockScreen,
         "notificationDistanceUnit" to config.notificationDistanceUnit,
+        "notificationCount" to config.notificationCount,
+        "notificationThrottleMs" to config.notificationThrottleMs,
+        "eventThrottleMs" to config.eventThrottleMs,
+        "persistEveryNSteps" to config.persistEveryNSteps,
         "healthConnectEnabled" to config.healthConnectEnabled,
         "healthConnectSyncIntervalMinutes" to config.healthConnectSyncIntervalMinutes,
         "healthConnectReadEnabled" to config.healthConnectReadEnabled,
@@ -1603,6 +1614,7 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
         "gapRecovery" to config.gapRecovery,
         "gapRecoveryMaxSteps" to config.gapRecoveryMaxSteps,
         "watchdogEnabled" to config.watchdogEnabled,
+        "restartOnActivity" to config.restartOnActivity,
         "accelerometerFallback" to config.accelerometerFallback,
         "accelerometerWakeLock" to config.accelerometerWakeLock,
         "accelerometerThreshold" to config.accelerometerThreshold,

@@ -17,8 +17,40 @@ const manifest = require('../../plugin/manifest') as {
   };
   keepXml: (icon?: unknown) => string | null;
 };
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import * as mock from '../jestMock';
 import { StepTracker } from '../StepTracker';
+
+describe('the Android module', () => {
+  // It copies a patch option by option, so one it does not name is accepted
+  // and dropped: notificationCount and restartOnActivity were, until 2.14.1.
+  it('applies every option of StepTrackerConfig, and returns all but the headers', () => {
+    const types = readFileSync(join(__dirname, '../types.ts'), 'utf8');
+    const config = types
+      .split('export interface StepTrackerConfig {')[1]!
+      .split('\n}')[0]!;
+    const options = [...config.matchAll(/^ {2}(\w+)\?:/gm)].map((match) => match[1]!);
+    expect(options).toContain('notificationCount');
+
+    const kotlin = readFileSync(
+      join(
+        __dirname,
+        '../../android/src/main/java/com/steptrackerpro/StepTrackerProModule.kt'
+      ),
+      'utf8'
+    );
+    const [applied, returned] = kotlin
+      .split('private fun mergeConfig(')[1]!
+      .split('companion object')[0]!
+      .split('private fun configToMap(');
+    const missingFrom = (source: string) =>
+      options.filter((option) => !source.includes(`"${option}"`));
+    expect(missingFrom(applied!)).toEqual([]);
+    // They carry secrets, sealed at rest; getConfig() never gives them back.
+    expect(missingFrom(returned!)).toEqual(['remoteSyncHeaders']);
+  });
+});
 
 describe('Expo config plugin', () => {
   it('declares nothing unless asked', () => {

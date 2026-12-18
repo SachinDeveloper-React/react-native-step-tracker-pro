@@ -491,7 +491,7 @@ npm run test:android        # JVM, no device needed
 npm run test:android:device # instrumented engine tests on an emulator
 ```
 
-Two hundred and thirty-seven Jest tests cover config validation, the flows in
+Two hundred and thirty-eight Jest tests cover config validation, the flows in
 the JS layer, the typed and legacy event paths, the hooks' options,
 the shipped Jest mock and the Expo plugin. Three hundred and eighty-two JVM tests
 cover Health Connect's rate limits - the breaker, the windows, both
@@ -509,7 +509,7 @@ phone-side app cannot inflate a covered day, that a typed-in number never
 becomes the day's number, that a car is not a walk, that a swing gadget is
 flagged while a treadmill is not, and that a walk delivered late in one batch
 with the screen off is not a shake, and that the motion gate holds a ride and
-never a walk. A hundred and fifteen instrumented tests cover the
+never a walk. A hundred and eighteen instrumented tests cover the
 reboot, midnight, late-batch, overnight-kill, capped-recovery, sensor-jitter,
 pause, stop-and-start, countFrom and counter-reset paths by feeding samples
 to the engine directly, the
