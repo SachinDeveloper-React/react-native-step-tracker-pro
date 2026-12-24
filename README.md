@@ -282,7 +282,7 @@ stopTracking()                getTrackingState()        isTracking()
 getTrackingHealth()
 
 getTodaySteps()               getYesterdaySteps()       getStepsForDate(date)
-setOtherDevicesSteps(date, steps)  setCountFrom(at)
+setOtherDevicesSteps(date, steps)  setServerSteps(date, server)  setCountFrom(at)
 getWeeklyStats(options)       getMonthlyStats(options)  getYearlyStats(options)
 getStatsForRange(from, to)    getHistory(from, to)      getVerificationSnapshot(date, opts)
 getMotionWindows(from, to)    getSignedSnapshot(date, opts)

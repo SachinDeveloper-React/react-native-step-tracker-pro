@@ -213,6 +213,60 @@ is shown. `resetToday()` forgets today's and `clearHistory()` every day's
 Rejects with `E_INVALID_CONFIG` for a malformed date or a count that is not a
 whole number from 0 to 1,000,000. Resolves with today's snapshot as shown.
 
+### `setServerSteps(date, server): Promise<StepSnapshot>`
+
+Where your server stands on `date` (`yyyy-MM-dd`), for the notification to
+draw from under [`notificationCount: 'observed'`](#config) (2.15).
+`'observed'` on its own guesses what your server will credit - this phone's
+count less what it recovered and flagged. A server that judges the day can
+answer differently: it can take off steps this phone kept (a shaken minute
+the server's own checks cut), or credit steps this phone flagged (another
+source it trusts counted them). Then the notification and your app's screen
+disagree. With the server's figure the notification draws that figure, and
+on top of it only what this phone has counted since:
+
+```ts
+// After each accepted upload, with the figures that upload carried:
+await StepTracker.setServerSteps(today, {
+  steps: serverDay.verifiedSteps,        // every device included
+  deviceSteps: sentSteps,                // this phone's own count it holds
+  suspectSteps: sent.suspectSteps,       // default 0
+  recoveredSteps: sent.recoveredSteps,   // default 0
+  rate: serverDay.verifiedSteps / serverDay.steps, // default 1
+});
+// The phone counted 6,733 and the server verified 6,643:
+// the notification draws 6,643, then 6,644, 6,645… as the user walks.
+```
+
+The drawn count is
+
+    steps + round(max(0, own - deviceSteps - newlyFlagged - newlyRecovered) * rate)
+
+where `own` is this phone's count as shown, other devices aside (a
+snapshot's `steps - otherDevicesSteps`); `newlyFlagged` is the
+`suspectSteps` past the figure given, under `fraudDetection.mode: 'flag'`
+only, because exclude mode has already taken them out of `own`; and
+`newlyRecovered` is the `recoveredSteps` past the figure given. `round` is
+half up, as JavaScript's `Math.round` is, so an app that works out the same
+figure for its own screen gets the same number. A count that goes back
+against `deviceSteps` - a reset - adds nothing. `rate: 0` holds the drawn
+number at `steps` until the next call.
+
+[Other devices' steps](#setotherdevicesstepsdate-steps-promisestepsnapshot)
+are not added while it stands: your server's figure has them already.
+Distance, calories and the goal progress the notification draws follow the
+drawn count. Only the notification uses it, and only today's: no read
+changes - `stepsChanged`, `getTodaySteps()`, the daily goal events, history,
+stats, uploads - and under `notificationCount: 'all'` it is kept and not
+drawn. Kept for the same week as other devices' steps; `null` clears it,
+`resetToday()` forgets today's and `clearHistory()` every day's. iOS draws no
+notification: there it keeps nothing and resolves with `getTodaySteps()`.
+
+Rejects with `E_INVALID_CONFIG` for a malformed date, a `server` that is not
+an object or `null`, a count that is not a whole number from 0 to 1,000,000,
+or a `rate` outside 0 to 1. Resolves with today's snapshot as shown, which it
+does not change.
+
 ### `setCountFrom(at: number | null): Promise<StepSnapshot>`
 
 Counts nothing before `at`, epoch ms (2.7): not this phone's steps, not any
@@ -2249,7 +2303,7 @@ that must hear of new steps with React gone has the
 | `calorieCoefficient` | 0.57 | kcal per kg per km |
 | `historyRetentionDays` | 35 | set 31 for a one-month window |
 | `notificationTitle` / `notificationText` | built-in | tokens: `{steps}` `{distance}` `{unit}` `{calories}` `{percent}` `{goal}`; `{distance}` is in `notificationDistanceUnit` and `{unit}` is its label (2.4). The built-in words are string resources (2.3.7) your app can translate or reword by defining them in its own `res/values*/strings.xml`: `stp_notification_title` (plurals, "%s steps"), `stp_notification_goal` ("%s goal"), `stp_notification_text` and `stp_notification_text_miles`, `stp_unit_km`, `stp_unit_mi`, `stp_paused_text`, `stp_locked_text`, `stp_channel_name`, `stp_action_pause`, `stp_action_resume`, `stp_action_open`. Counts and distance use the phone's number format |
-| `notificationCount` | `'all'` | `'all'` \| `'observed'` - which count the notification draws (2.13; setting it had no effect before 2.14.1). `'observed'` takes off `recoveredSteps` (credited in one go after the service was killed) and, under `fraudDetection.mode: 'flag'`, `suspectSteps`, so the notification matches a server that credits only steps seen live. Applies only while the day is this device's own count; a winning Health Connect source is drawn unchanged, and `setOtherDevicesSteps()` steps stay added. Distance, calories and the goal follow the drawn count. Only the notification: `getTodaySteps()` and every other read are unchanged |
+| `notificationCount` | `'all'` | `'all'` \| `'observed'` - which count the notification draws (2.13; setting it had no effect before 2.14.1). `'observed'` takes off `recoveredSteps` (credited in one go after the service was killed) and, under `fraudDetection.mode: 'flag'`, `suspectSteps`, so the notification matches a server that credits only steps seen live. Applies only while the day is this device's own count; a winning Health Connect source is drawn unchanged, and `setOtherDevicesSteps()` steps stay added. Once [`setServerSteps()`](#setserverstepsdate-server-promisestepsnapshot) has given today's figure, the server's figure is drawn instead, plus what this device has counted since (2.15). Distance, calories and the goal follow the drawn count. Only the notification: `getTodaySteps()` and every other read are unchanged |
 | `notificationDistanceUnit` | `'km'` | `'km'` \| `'mi'` \| `'auto'` - the notification's distance unit (2.4). `'auto'` shows miles on a phone set up for the United States, the United Kingdom, Liberia or Myanmar, kilometres elsewhere. Only the notification: every distance this package returns is in metres |
 | `notificationIcon` | bundled | drawable name in your app. Found by name, so with `shrinkResources` keep it - see [INSTALLATION.md](INSTALLATION.md#5-custom-notification-icon-recommended); a name that is not found logs a warning and uses the default |
 | `notificationChannelName` | "Step tracking" | shown in Android settings |

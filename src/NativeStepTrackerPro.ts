@@ -48,6 +48,7 @@ export interface Spec extends TurboModule {
   // ---- reads -----------------------------------------------------------
   getTodaySteps(): Promise<UnsafeObject>;
   setOtherDevicesSteps(date: string, steps: number): Promise<UnsafeObject>;
+  setServerSteps(date: string, server: UnsafeObject | null): Promise<UnsafeObject>;
   setCountFrom(at: number): Promise<UnsafeObject>;
   getStepsForDate(date: string): Promise<UnsafeObject>;
   getYesterdaySteps(): Promise<UnsafeObject>;

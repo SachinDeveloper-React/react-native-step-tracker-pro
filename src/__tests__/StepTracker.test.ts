@@ -1441,6 +1441,83 @@ describe('setOtherDevicesSteps()', () => {
   });
 });
 
+describe('setServerSteps()', () => {
+  it('passes the day and the figures through with their defaults, and null to clear', async () => {
+    const shown = { date: '2026-12-24', steps: 6733, otherDevicesSteps: 0 };
+    native.when('setServerSteps', shown);
+    await expect(
+      StepTracker.setServerSteps('2026-12-24', { steps: 6643, deviceSteps: 6733 })
+    ).resolves.toEqual(shown);
+    await StepTracker.setServerSteps('2026-12-24', {
+      steps: 16_122,
+      deviceSteps: 16_114,
+      suspectSteps: 2743,
+      recoveredSteps: 7,
+      rate: 0.5,
+    });
+    await StepTracker.setServerSteps('2026-12-24', null);
+    expect(native.calledWith('setServerSteps')).toEqual([
+      [
+        '2026-12-24',
+        { steps: 6643, deviceSteps: 6733, suspectSteps: 0, recoveredSteps: 0, rate: 1 },
+      ],
+      [
+        '2026-12-24',
+        {
+          steps: 16_122,
+          deviceSteps: 16_114,
+          suspectSteps: 2743,
+          recoveredSteps: 7,
+          rate: 0.5,
+        },
+      ],
+      ['2026-12-24', null],
+    ]);
+  });
+
+  it('refuses a malformed day or figure before native', async () => {
+    const good = { steps: 6643, deviceSteps: 6733 };
+    const bad: Array<[string, unknown, RegExp]> = [
+      ['24-12-2026', good, /yyyy-MM-dd/],
+      ['2026-12-24', undefined, /object or null/],
+      ['2026-12-24', 6643, /object or null/],
+      ['2026-12-24', { deviceSteps: 6733 }, /server\.steps/],
+      ['2026-12-24', { steps: 6643 }, /server\.deviceSteps/],
+      ['2026-12-24', { ...good, steps: -90 }, /server\.steps/],
+      ['2026-12-24', { ...good, steps: 12.5 }, /server\.steps/],
+      ['2026-12-24', { ...good, steps: 1_000_001 }, /server\.steps/],
+      ['2026-12-24', { ...good, deviceSteps: '6733' }, /server\.deviceSteps/],
+      ['2026-12-24', { ...good, suspectSteps: -1 }, /server\.suspectSteps/],
+      ['2026-12-24', { ...good, recoveredSteps: Number.NaN }, /server\.recoveredSteps/],
+      ['2026-12-24', { ...good, rate: 1.5 }, /server\.rate/],
+      ['2026-12-24', { ...good, rate: -0.1 }, /server\.rate/],
+      ['2026-12-24', { ...good, rate: Number.NaN }, /server\.rate/],
+      ['2026-12-24', { ...good, rate: '1' }, /server\.rate/],
+    ];
+    for (const [date, server, message] of bad) {
+      await expect(
+        StepTracker.setServerSteps(date, server as never)
+      ).rejects.toMatchObject({
+        code: 'E_INVALID_CONFIG',
+        message: expect.stringMatching(message),
+      });
+    }
+    expect(native.calls).toHaveLength(0);
+  });
+
+  it('resolves with today on a module that has no notification to draw it in', async () => {
+    // The iOS companion: no setServerSteps.
+    const today = { date: '2026-12-24', steps: 6733 };
+    const getTodaySteps = jest.fn(() => Promise.resolve(today));
+    setNativeModule({ getTodaySteps });
+    Platform.OS = 'ios';
+    await expect(
+      StepTracker.setServerSteps('2026-12-24', { steps: 6643, deviceSteps: 6733 })
+    ).resolves.toEqual(today);
+    expect(getTodaySteps).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('setCountFrom()', () => {
   it('passes the instant through, and null as 0 to count everything again', async () => {
     const at = Date.parse('2026-10-04T08:30:00Z');

@@ -77,6 +77,7 @@ export type {
   RequestHealthConnectOptions,
   ResolvedStepSource,
   SensorSource,
+  ServerSteps,
   Sex,
   SnapshotHealthConnectRecords,
   SnapshotSignature,

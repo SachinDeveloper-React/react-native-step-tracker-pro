@@ -52,9 +52,11 @@ export interface StepTrackerConfig {
    * notification matches a server that credits only steps seen live. It
    * applies only while the day is this device's own count: when a Health
    * Connect source wins the day, its count is drawn unchanged. Steps from
-   * `setOtherDevicesSteps()` stay added either way. Distance, calories and
-   * the goal follow the drawn count. Only the notification changes; no read
-   * does.
+   * `setOtherDevicesSteps()` stay added either way. Once your app has told
+   * it where its server stands with `setServerSteps()` (2.15), it draws the
+   * server's figure instead, and on top of it what this device has counted
+   * since. Distance, calories and the goal follow the drawn count. Only the
+   * notification changes; no read does.
    */
   notificationCount?: 'all' | 'observed';
   /** Drawable name in the host app, e.g. 'ic_stat_steps'. Falls back to a bundled icon. */
@@ -1456,6 +1458,33 @@ export interface StepSnapshot {
   otherDevicesSteps?: number;
   /** Which source the numbers above came from - this phone's resolution, other devices aside. */
   stepSource: ResolvedStepSource;
+}
+
+/**
+ * Where your server stands on a day, for `setServerSteps()` (2.15): its
+ * figure, and what of this phone's count it already holds. The phone's
+ * figures are the ones its last accepted upload carried, so only what was
+ * counted - and flagged, and recovered - after it is measured on top.
+ */
+export interface ServerSteps {
+  /** The day as your server credits it, every device included. */
+  steps: number;
+  /**
+   * This phone's own count - a snapshot's `steps` less its
+   * `otherDevicesSteps` - that your server already holds: the count at the
+   * upload it answered.
+   */
+  deviceSteps: number;
+  /** `suspectSteps` at that upload: only steps flagged after it come off. Default `0`. */
+  suspectSteps?: number;
+  /** `recoveredSteps` at that upload: only steps recovered after it come off. Default `0`. */
+  recoveredSteps?: number;
+  /**
+   * What your server credits of each step this phone counts from here, `0`
+   * to `1` - the share of the day it verified, say. `0` holds the drawn
+   * number at `steps` until the next figure. Default `1`.
+   */
+  rate?: number;
 }
 
 export interface DayRecord {

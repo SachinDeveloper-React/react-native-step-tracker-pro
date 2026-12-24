@@ -515,6 +515,16 @@ class StepStateStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_OTHER_DEVICES, encodeLateSteps(value)).apply()
 
     /**
+     * Where the app says its server stood, by day - see
+     * [StepTrackerCore.setServerSteps] - in [ServerSteps.encode]'s form.
+     * Kept apart from this device's counter state, which it is never part
+     * of.
+     */
+    internal var serverSteps: Map<String, ServerSteps>
+        get() = ServerSteps.decode(prefs.getString(KEY_SERVER_STEPS, null))
+        set(value) = prefs.edit().putString(KEY_SERVER_STEPS, ServerSteps.encode(value)).apply()
+
+    /**
      * The user stopped tracking with `stopTracking()` and has not started it
      * since, so the background jobs that stop cancelled stay cancelled. A
      * tracker that never started - an app that only reads Health Connect, a
@@ -608,6 +618,7 @@ class StepStateStore(context: Context) {
         private const val KEY_STATE_VERSION = "state_version"
         private const val KEY_LATE_STEPS = "late_steps"
         private const val KEY_OTHER_DEVICES = "other_devices_steps"
+        private const val KEY_SERVER_STEPS = "server_steps"
         private const val KEY_STOPPED_BY_USER = "stopped_by_user"
         private const val KEY_DROP_NEXT_GAP = "drop_next_gap"
         private const val KEY_COUNT_FROM = "count_from_at"

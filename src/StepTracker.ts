@@ -32,6 +32,7 @@ import type {
   RangeStats,
   RequestHealthConnectOptions,
   ResolvedStepSource,
+  ServerSteps,
   SnapshotSignature,
   StepMinute,
   StepSnapshot,
@@ -416,6 +417,45 @@ const RECORD_TYPES: readonly HealthConnectRecordType[] = ['steps', 'distance'];
 const MAX_DELETE_DAYS = 3660;
 /** The most `setOtherDevicesSteps()` takes for a day - the native side's bound too. */
 const MAX_OTHER_DEVICES_STEPS = 1_000_000;
+
+/**
+ * `setServerSteps()`'s figures, checked and with their defaults: whole
+ * counts from 0 to the same bound as other devices' steps, and a rate from
+ * 0 to 1. The native side checks them again.
+ */
+function normaliseServerSteps(server: ServerSteps): Required<ServerSteps> {
+  if (server == null || typeof server !== 'object') {
+    throw new StepTrackerError('E_INVALID_CONFIG', 'server must be an object or null');
+  }
+  const count = (name: keyof ServerSteps, value: unknown, fallback?: number): number => {
+    const given = value ?? fallback;
+    if (!(
+      Number.isSafeInteger(given) &&
+      (given as number) >= 0 &&
+      (given as number) <= MAX_OTHER_DEVICES_STEPS
+    )) {
+      throw new StepTrackerError(
+        'E_INVALID_CONFIG',
+        `server.${name} must be a whole number from 0 to ${MAX_OTHER_DEVICES_STEPS}`
+      );
+    }
+    return given as number;
+  };
+  const rate = server.rate ?? 1;
+  if (!(typeof rate === 'number' && rate >= 0 && rate <= 1)) {
+    throw new StepTrackerError(
+      'E_INVALID_CONFIG',
+      'server.rate must be a number from 0 to 1'
+    );
+  }
+  return {
+    steps: count('steps', server.steps),
+    deviceSteps: count('deviceSteps', server.deviceSteps),
+    suspectSteps: count('suspectSteps', server.suspectSteps, 0),
+    recoveredSteps: count('recoveredSteps', server.recoveredSteps, 0),
+    rate,
+  };
+}
 /**
  * 2000-01-01T00:00Z: an earlier `setCountFrom()` is a unit mistake - seconds
  * for milliseconds - and would count everything. The native side's bound too.
@@ -835,6 +875,43 @@ export const StepTracker = {
     }
     return call(() =>
       getNativeModule().setOtherDevicesSteps(date, steps)
+    ) as Promise<StepSnapshot>;
+  },
+
+  /**
+   * Where your server stands on `date` (yyyy-MM-dd): its figure for the
+   * day, and what of this phone's count it already holds - see
+   * {@link ServerSteps}. Under `notificationCount: 'observed'` the
+   * notification draws that figure and, on top of it, what this phone has
+   * counted since, less the steps flagged or recovered since, at `rate`:
+   *
+   *     steps + round(max(0, own - deviceSteps - newlyFlagged - newlyRecovered) * rate)
+   *
+   * where `own` is this phone's count as shown, other devices aside. So the
+   * shade shows the number your server credits - smaller than the phone's
+   * when it took steps off, larger when another source gave it more - and
+   * still counts live between uploads. `setOtherDevicesSteps()` is not added
+   * while it stands: your server's figure has the other devices in it.
+   *
+   * Only the notification draws it, and only today's. No read changes -
+   * `stepsChanged`, `getTodaySteps()`, the daily goal, history, uploads -
+   * and under `notificationCount: 'all'` it is kept and not drawn. `null`
+   * clears it; `resetToday()` and `clearHistory()` forget it. Call it again
+   * with each accepted upload. Resolves with today's snapshot as shown.
+   *
+   * iOS draws no notification: there it keeps nothing and resolves with
+   * `getTodaySteps()`.
+   */
+  async setServerSteps(date: string, server: ServerSteps | null): Promise<StepSnapshot> {
+    assertDate(date);
+    const native = server === null ? null : normaliseServerSteps(server);
+    const mod = getNativeModule() as Partial<Spec>;
+    if (typeof mod.setServerSteps !== 'function') {
+      // The iOS companion, which has no notification to draw it in.
+      return call(() => getNativeModule().getTodaySteps()) as Promise<StepSnapshot>;
+    }
+    return call(() =>
+      getNativeModule().setServerSteps(date, native)
     ) as Promise<StepSnapshot>;
   },
 

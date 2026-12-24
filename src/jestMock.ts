@@ -276,6 +276,8 @@ export const StepTracker: typeof RealStepTracker = {
   setOtherDevicesSteps: fn(async (date: string, steps: number) =>
     date === today() ? withOtherDevices(steps) : mockSnapshot()
   ),
+  // Only the notification draws it, and the mock has none: today as shown.
+  setServerSteps: fn(async (..._args: unknown[]) => mockSnapshot()),
   setCountFrom: fn(async (..._args: unknown[]) => mockSnapshot()),
   getYesterdaySteps: fn(async () => day()),
   getStepsForDate: fn(async (date: string) => day(date)),

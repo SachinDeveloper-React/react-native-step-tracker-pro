@@ -5,6 +5,34 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.0] - 2026-12-25
+
+A minor release that lets the notification show the number a server
+credits. `notificationCount: 'observed'` takes off what this phone recovered
+and flagged, which is a guess at what a server will credit, and a server
+that judges the day can answer differently. One that cut steps the phone
+kept - a shaken minute its own checks found - left the notification above
+the app; one that credited steps the phone flagged - another source it
+trusts counted them - left it below. Nothing changes unless an app calls the
+new method.
+
+### Added
+
+- **`setServerSteps(date, server)`**: where the app's server stands on a
+  day - its figure, and what of this phone's count it already holds, with
+  the `suspectSteps` and `recoveredSteps` that upload carried and the share
+  of new steps it credits (`rate`, 0 to 1). Under `'observed'` the
+  notification then draws the server's figure plus what this phone has
+  counted since, less the steps flagged or recovered since, at `rate`:
+  6,643 when the phone counted 6,733 and the server verified 6,643, and
+  16,122 when the phone flagged 2,743 of 16,114 and the server credited
+  16,122. It still counts live between uploads. Other devices' steps are
+  not added while it stands; the server's figure has them already. Only the
+  notification uses it: no read, event, goal or upload changes. `null`
+  clears it, `resetToday()` and `clearHistory()` forget it, and iOS, which
+  draws no notification, resolves with `getTodaySteps()`. The Jest mock has
+  it. New type: `ServerSteps`.
+
 ## [2.14.1] - 2026-12-18
 
 A patch: two options set from JS now reach the Android service, and

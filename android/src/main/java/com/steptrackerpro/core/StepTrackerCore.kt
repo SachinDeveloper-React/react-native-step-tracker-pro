@@ -188,6 +188,15 @@ class StepTrackerCore private constructor(context: Context) {
     @Volatile
     private var otherDevices: Map<String, Int> = state.otherDevicesSteps
 
+    /**
+     * Where the app says its server stood, by day - see [setServerSteps].
+     * In memory, for the notification, which is drawn per step. Guarded by
+     * [otherDevicesLock] with [otherDevices]: both are what the app told
+     * the tracker about its server, and both go together.
+     */
+    @Volatile
+    private var serverFigures: Map<String, ServerSteps> = state.serverSteps
+
     private val otherDevicesLock = Any()
 
     init {
@@ -528,14 +537,52 @@ class StepTrackerCore private constructor(context: Context) {
     /** What the app last said the user's other devices counted on [date]; 0 when it said nothing. */
     fun otherDevicesSteps(date: String): Int = otherDevices[date] ?: 0
 
-    /** Forgets what the app said other devices counted on [dates] - on every day when null. */
+    /**
+     * Forgets what the app said other devices counted on [dates], and where
+     * it said its server stood - on every day when null.
+     */
     private fun forgetOtherDevices(dates: Collection<String>?) {
         synchronized(otherDevicesLock) {
+            val keptServer = if (dates == null) emptyMap() else serverFigures - dates.toSet()
+            if (keptServer != serverFigures) {
+                serverFigures = keptServer
+                state.serverSteps = keptServer
+            }
             val kept = if (dates == null) emptyMap() else otherDevices - dates.toSet()
             if (kept == otherDevices) return
             otherDevices = kept
             state.otherDevicesSteps = kept
         }
+    }
+
+    /** Where the app last said its server stood on [date]; null when it said nothing. */
+    internal fun serverSteps(date: String): ServerSteps? = serverFigures[date]
+
+    /**
+     * Where the app's server stands on [date]: its figure for the day, and
+     * what of this device's count it already holds. Under
+     * `notificationCount: 'observed'` the notification draws that figure
+     * and, on top of it, only what this device has counted since - so the
+     * shade shows the number the server credits, a smaller one when it took
+     * steps off and a larger one when another source gave it more, and
+     * keeps counting live in between. Other devices' steps are not added
+     * while it stands: the server's figure has them already. Nothing else
+     * changes - no read, no upload, no snapshot. Null clears it, and
+     * [resetToday] and [clearHistory] forget it. Kept for the same week as
+     * [setOtherDevicesSteps]; only today's is drawn.
+     */
+    internal fun setServerSteps(date: String, steps: ServerSteps?) {
+        synchronized(otherDevicesLock) {
+            val next = HashMap(serverFigures)
+            if (steps != null) next[date] = steps else next.remove(date)
+            val kept = ServerSteps.kept(next, DateKeys.today())
+            if (kept == serverFigures) return
+            serverFigures = kept
+            state.serverSteps = kept
+        }
+        // Only the shade draws it, and it hears about it now rather than at
+        // the next step.
+        if (date == liveToday().date) onShownChanged?.invoke()
     }
 
     /**
@@ -1136,8 +1183,8 @@ class StepTrackerCore private constructor(context: Context) {
     /**
      * Zeroes today. Runs on the write lane so a commit already queued for the
      * old total cannot land after the overwrite and resurrect it. What the
-     * app said the user's other devices counted today goes too: a reset day
-     * starts from nothing.
+     * app said the user's other devices counted today goes too, and where it
+     * said its server stood: a reset day starts from nothing.
      */
     suspend fun resetToday() = withContext(writeLane) {
         val today = restartToday { date -> integrity.onReset(date) }
@@ -1192,8 +1239,8 @@ class StepTrackerCore private constructor(context: Context) {
 
     /**
      * Drops every stored day, and every day's figure the app gave for the
-     * user's other devices: what was another account's, or another user's,
-     * is not shown on top of the next one's.
+     * user's other devices and its server: what was another account's, or
+     * another user's, is not shown on top of the next one's.
      */
     suspend fun clearHistory() = withContext(writeLane) {
         // Nothing is owed to days that are gone - nor added back to them by
@@ -1208,13 +1255,15 @@ class StepTrackerCore private constructor(context: Context) {
         integrity.onHistoryCleared()
         // Today's minutes went with the rest; its count did not.
         markMinutesPartial()
-        val shownToday = otherDevicesSteps(engine.snapshot().date) > 0
+        val date = engine.snapshot().date
+        val shownToday = otherDevicesSteps(date) > 0
+        val drawnToday = shownToday || serverSteps(date) != null
         forgetOtherDevices(null)
         if (shownToday) {
             // Today's number shrank with no sample to say so.
             emitLiveSteps()
-            onShownChanged?.invoke()
         }
+        if (drawnToday) onShownChanged?.invoke()
     }
 
     // ---- counting from ----------------------------------------------------
@@ -2399,6 +2448,26 @@ class StepTrackerCore private constructor(context: Context) {
         if (config.notificationCount != StepTrackerConfig.NOTIFICATION_COUNT_OBSERVED) return shown
         // displaySnapshot adds other devices' steps only when there are some.
         val other = otherDevicesSteps(base.date).coerceAtLeast(0)
+        val server = serverSteps(base.date)
+        if (server != null) {
+            // The server's figure has every device in it, so other devices'
+            // steps are not added again; this device's are, from where the
+            // server last took them.
+            val count = server.drawn(
+                ownSteps = shown.steps - other,
+                suspectSteps = shown.suspectSteps,
+                recoveredSteps = base.recoveredSteps,
+                flagMode = !config.excludeSuspect
+            )
+            if (count == shown.steps) return shown
+            return shown.copy(
+                steps = count,
+                distance = metrics.distance(count),
+                calories = metrics.calories(count),
+                goalProgress = metrics.goalProgress(count, base.dailyGoal),
+                goalReached = base.dailyGoal > 0 && count >= base.dailyGoal
+            )
+        }
         val count = NotificationCount.observed(
             steps = shown.steps - other,
             recoveredSteps = base.recoveredSteps,

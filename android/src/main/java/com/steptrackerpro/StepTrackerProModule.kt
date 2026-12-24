@@ -14,6 +14,7 @@ import com.steptrackerpro.core.DayTotals
 import com.steptrackerpro.core.SnapshotPart
 import com.steptrackerpro.core.SyncTarget
 import com.steptrackerpro.core.StepTrackerConfig
+import com.steptrackerpro.core.ServerSteps
 import com.steptrackerpro.core.StepTrackerCore
 import com.steptrackerpro.core.TrackingState
 import com.steptrackerpro.health.HealthConnectManager
@@ -361,6 +362,53 @@ class StepTrackerProModule(private val reactContext: ReactApplicationContext) :
                 return@launchSafely
             }
             core.setOtherDevicesSteps(date, steps.toInt())
+            promise.resolve(cachedSnapshot())
+        }
+    }
+
+    /**
+     * Where the app's server stands on [date], for the notification to draw
+     * from under `notificationCount: 'observed'` - see
+     * [StepTrackerCore.setServerSteps]. Null clears it. Resolves with
+     * today's snapshot as shown, which it does not change. Validated in JS
+     * too, where the optional fields get their defaults.
+     */
+    @ReactMethod
+    override fun setServerSteps(date: String, server: ReadableMap?, promise: Promise) {
+        launchSafely(promise) {
+            val validDate = DATE_KEY.matches(date) && runCatching { DateKeys.parse(date) }.isSuccess
+            if (!validDate) {
+                promise.reject("E_INVALID_CONFIG", "date must be yyyy-MM-dd")
+                return@launchSafely
+            }
+            if (server == null) {
+                core.setServerSteps(date, null)
+                promise.resolve(cachedSnapshot())
+                return@launchSafely
+            }
+            val max = ServerSteps.MAX_STEPS
+            fun count(name: String): Int? {
+                if (!server.hasKey(name) || server.isNull(name)) return null
+                val value = server.getDouble(name)
+                return if (value >= 0.0 && value <= max && value == Math.floor(value)) value.toInt() else null
+            }
+            val steps = count("steps")
+            val deviceSteps = count("deviceSteps")
+            val suspectSteps = count("suspectSteps")
+            val recoveredSteps = count("recoveredSteps")
+            if (steps == null || deviceSteps == null || suspectSteps == null || recoveredSteps == null) {
+                promise.reject(
+                    "E_INVALID_CONFIG",
+                    "steps, deviceSteps, suspectSteps and recoveredSteps must be whole numbers from 0 to $max"
+                )
+                return@launchSafely
+            }
+            val rate = if (server.hasKey("rate") && !server.isNull("rate")) server.getDouble("rate") else Double.NaN
+            if (!(rate >= 0.0 && rate <= 1.0)) {
+                promise.reject("E_INVALID_CONFIG", "rate must be a number from 0 to 1")
+                return@launchSafely
+            }
+            core.setServerSteps(date, ServerSteps(steps, deviceSteps, suspectSteps, recoveredSteps, rate))
             promise.resolve(cachedSnapshot())
         }
     }
